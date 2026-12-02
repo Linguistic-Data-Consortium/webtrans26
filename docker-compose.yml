@@ -4,8 +4,8 @@ services:
       context: .
       target: dev
     # Published on this machine's loopback only. A bare "3000:3000" listens on
-    # every interface, which put a development server (open signup that signs
-    # you straight in, full error pages) on whatever network you're on, and on
+    # every interface, which put a development server (full error pages and
+    # development settings) on whatever network you're on, and on
     # Linux past ufw, since Docker writes its own firewall rules. To reach it
     # from another device for a while, use "0.0.0.0:3000:3000" and change it back.
     ports:
