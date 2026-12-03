@@ -45,6 +45,46 @@ class KitType < ActiveRecord::Base
   end
   scope :all_newest_first, -> { order('created_at DESC') }
 
+  # Kit types whose kits are an activity log rather than a transcript: a task
+  # using one opens a file tool instead of the transcription tool, and each
+  # upload or download made there is recorded in the kit (one group per event,
+  # in the namespace below). Meant for a project's upload and download tasks,
+  # with the OnTheFly workflow: a user's kit is made when they first open the
+  # task and collects everything they do there.
+  #
+  # The namespace (ClassDef) is what decides it, so any kit type rooted there
+  # opens the same tool. The group layout the tool writes is in
+  # app/javascript/work/file_activity.js.
+  FILE_TOOLS = {
+    "FileUpload"   => { tool: "upload",   kit_type: "File Upload",   list: "UploadList",
+                        children: "File Key Bytes Replaced Time Result" },
+    "FileDownload" => { tool: "download", kit_type: "File Download", list: "DownloadList",
+                        children: "Task Kits Options File Time Result" }
+  }.freeze
+
+  # "upload", "download", or nil for an ordinary (transcription) kit type.
+  def file_tool
+    FILE_TOOLS.dig(node_class&.class_def&.name, :tool)
+  end
+
+  # The two namespaces and a kit type rooted in each. Idempotent: db/seeds.rb
+  # calls it, and so can `bin/rails runner 'KitType.seed_file_tools!'` on a
+  # database that shouldn't be seeded wholesale.
+  def self.seed_file_tools!
+    root = NodeClass.find_by_name("Root")
+    list = NodeClass.find_by_name("NodeList")
+    FILE_TOOLS.each do |class_def_name, spec|
+      cd = ClassDef.where(name: class_def_name).first_or_create!
+      NodeClass.where(name: "#{class_def_name}:Root").first_or_create!
+               .update!(class_def_id: cd.id, parent_id: root&.id)
+      children = spec[:children].split.map { |c| "#{c}.#{class_def_name}:#{c}" }.join(",")
+      NodeClass.where(name: spec[:list]).first_or_create!
+               .update!(class_def_id: cd.id, parent_id: list&.id, children: children)
+      where(name: spec[:kit_type]).first_or_initialize
+        .update!(node_class: NodeClass.find_by!(name: "#{class_def_name}:Root"), constraints: {})
+    end
+  end
+
   def class_def
     node_class.class_def
   end

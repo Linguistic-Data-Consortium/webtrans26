@@ -52,7 +52,7 @@ These come from a row in `task_users` linking a User to a Task, with one boolean
 | **Task member** | A `task_users` row exists for this user × task | The user is *eligible* to receive kits from this task and see them in their **Work** tab. |
 | **Task admin** | `task_users.admin = true`<br>OR project admin of the task's project (transitively) | Can edit the task (rename, change status, change workflow, change kit_type), see all kits including others' done kits, download transcripts, and manage task members, including making them task admins. |
 | **Upload task member** | Task member of the task the project owner has made the project's **upload task**, *and* a project member | Per-project S3 only (§2.6): may add files under the project's prefix in S3. Not a separate role — it's ordinary task membership, so it's granted the way any is, by a task admin (§2.4.6). A project with no upload task has no one who can write to it, its owners included. |
-| **Download task member** | Task member of the task the project owner has made the project's **download task** | May use the download features for the project's work: the task's **Download Transcript** zip, the **Download** button on the Kits and Sources tables, and the editor's **⬇ Download transcript**. Like the upload task, it's ordinary task membership, granted by a task admin. **By default a project has no download task, and then only system admins can download** — not owners, project or task admins, portal managers or project managers. |
+| **Download task member** | Task member of the task the project owner has made the project's **download task** | May use the download features for the project's work: the download task's own **Download transcripts** page (§2.3.2), the task's **Download Transcript** zip, the **Download** button on the Kits and Sources tables, and the editor's **⬇ Download transcript**. Like the upload task, it's ordinary task membership, granted by a task admin. **By default a project has no download task, and then only system admins can download** — not owners, project or task admins, portal managers or project managers. |
 
 ### Per-kit roles
 
@@ -465,6 +465,41 @@ There's no other field on Project Info — projects only have ID and name in the
 
 The "Open" + "Open Task Info" / "Open Kit List" buttons under the table appear once a row is selected (boiler7 on the task model). "Open Task List" is the same as the parent action; it's there for symmetry.
 
+##### Upload and download tasks
+
+The upload task and the download task decide *who* may upload or download; giving
+those tasks the **File Upload** or **File Download** kit type gives their members a
+page to do it on. Set up each one like this:
+
+1. **Create Task** on the project (say *Uploads*, or *Downloads*).
+2. On the new task's **Task Info**, set the kit type to **File Upload** or **File
+   Download**. The workflow must be **OnTheFly**, which is what a new task gets.
+3. Back on **Project Tasks**, select it and click **Make Upload Task** or
+   **Make Download Task**.
+4. Add the people who should upload or download as members of the task (§2.4.6).
+   They must be project members too.
+
+A member opens it from their **Work** tab like any task. Instead of the transcription
+tool they get:
+
+| Page | What it does |
+|---|---|
+| **Upload files** | Choose a folder (optional) and one or more files; each is put in the project's area of the S3 bucket at `<project id>/<folder>/<file name>`, replacing a file of the same name. The table shows the `s3://<folder>/<file name>` source a kit in the project uses to read it. Needs per-project S3 (§2.6); without it, or for someone who isn't in the project's upload task, the page says why instead. |
+| **Download transcripts** | Choose one of the project's transcription tasks and what to include (headers, speaker, section), and get a zip of one TSV per finished kit — the same files as the task's **Download Transcript**. Only for members of the project's download task (and system admins); anyone else is told so. |
+
+**The record.** Each person's first visit makes them a kit (that's what OnTheFly does),
+and every upload or download they make is recorded in it, failed ones included: for
+an upload the file name, where it went, its size, whether it replaced a file, when,
+and the result; for a download the task, how many transcripts, the options, the zip's
+name, when, and the result. The page lists what the kit holds. These records are in
+their own namespaces (`FileUpload`, `FileDownload`), so they never show up as
+transcript text. There's nothing to finish: one kit can hold any number of uploads or
+downloads, and marking it done (from the Kits tab) just means their next visit starts
+a new one. A task admin can read a member's record by opening their kit read-only.
+
+The kit types come from `db/seeds.rb`. On an existing instance, create them once with
+`bin/rails runner 'KitType.seed_file_tools!'` (it changes nothing if they're there).
+
 #### 2.3.3 Project Members
 
 A two-pane layout: the members table on the left, an editor pane on the right.
@@ -504,7 +539,7 @@ A two-mode tab: a kits table on its own, then a per-kit detail panel once you se
 | **Create Kits (Text Input)** dialog — paste docids, parse, create | **Task admin**, enforced by `/create_kits_from_kits_tab` as well as by the trigger only rendering when `vv.task_admin_bool`. See below for what a line may say. |
 | **Create Kits (File Input)** dialog — upload a file of the same lines, parse, create | Task admin, same endpoint and the same line format as above. A file starting with `[` or `{` is read as JSON kit objects instead. |
 | **Bulk Reassign** dialog — change user/state on every filter-matched row | Task admin. |
-| **Download Transcript** dialog — generate a zip of TSV transcripts (one per kit) for the whole task | System admins, and members of the project's download task. Gated on `vv.may_download` (`Project#may_download?`). The data comes from `/kits/all?task_id=…`, which task admins and project managers can also read, because the Sources comparison shows the same transcripts on screen; only the download is restricted. |
+| **Download Transcript** dialog — generate a zip of TSV transcripts (one per kit) for the whole task | System admins, and members of the project's download task. Gated on `vv.may_download` (`Project#may_download?`). The data comes from `/kits/all?task_id=…`, which download task members, task admins and project managers can read, because the Sources comparison shows the same transcripts on screen; only the download is restricted. |
 | **Download** the kits table (TSV or CSV, the rows as filtered) | System admins, and members of the project's download task (§1). Gated on `vv.may_download`; hidden from everyone else. |
 
 ##### Opening a downloaded transcript in a spreadsheet
@@ -846,7 +881,7 @@ Each user's access is worked out when their browser asks for it, from their memb
 
 #### Uploading
 
-**There is no upload screen in the app yet.** What exists is the permission: a member of a project's upload task is given credentials that can add files under that project's area, and nothing else. Getting files there today is done by someone with access to the bucket — whoever runs the instance — placing them under the project's folder, named by the project's ID (shown in the ID column of the Projects tab).
+**Uploading** is done on the upload task's own page, when the task uses the **File Upload** kit type (*Upload and download tasks*, §2.3.2). Files can also be placed in the bucket directly by whoever runs the instance, under the project's folder, named by the project's ID (shown in the ID column of the Projects tab).
 
 #### How an `s3://` source is found
 

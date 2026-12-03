@@ -46,6 +46,23 @@ into a `nil[]=` that breaks the dashboard for every kit in the task.
 general one. `name` is a string column on arcs and labels; it carries anything.
 `Kit#graph_projection` builds the same rows in memory without writing them.
 
+### Logs that aren't transcripts
+
+A kit type rooted in the `FileUpload` or `FileDownload` namespace
+(`KitType::FILE_TOOLS`) opens the upload or download page instead of the
+waveform (`app/javascript/work/file_tool.js`), and its kit is a record of what
+the user did there: one group per event, written with the same `add` +
+`change` messages, by `work/file_activity.js` rather than `modification2.js`.
+
+    add     "8:UploadListItem,9:File,10:Key,11:Bytes,12:Replaced,13:Time,14:Result"
+    change  9  "take1.wav"   ...
+
+The group has no Arc and no N, so `graph_projection` reads it as an arc with no
+ends and one label per child, and `Kit#snapshot` ignores it — no segment, no
+transcript row. `last_iid` is taken from the payload's high-water mark exactly
+as the waveform does. The two child lists, in `FILE_TOOLS` and in
+`file_activity.js`'s `LAYOUTS`, must agree; a test on each side pins them.
+
 ## Graphs from elsewhere
 
 `imported_graphs` / `imported_nodes` / `imported_arcs` / `imported_labels` hold

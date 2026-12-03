@@ -59,6 +59,11 @@ class_def_data.each do |cd_spec|
   end
 end
 
+# ── File upload / download logs ────────────────────────────────────────
+# The FileUpload and FileDownload namespaces, and the "File Upload" and
+# "File Download" kit types a project's upload and download tasks use.
+KitType.seed_file_tools!
+
 # ── Kit type features ──────────────────────────────────────────────────
 # The constraints a project manager can switch on for a kit type. The list
 # lives on the model, so `bin/rails features:seed` can create them on a

@@ -398,9 +398,12 @@ class KitsController < ApplicationController
       format.json do
         o = []
         task_id = params[:task_id].to_i
-        # Every done transcript in the task: what a task admin downloads, and
-        # what a project manager's read access covers.
-        next deny_json unless project_manager? || task_admin_of?(Task.find_by(id: task_id))
+        # Every done transcript in the task: what a task admin downloads, what
+        # a project manager's read access covers, and what a member of the
+        # project's download task may download (Project#may_download?).
+        task = Task.find_by(id: task_id)
+        next deny_json unless project_manager? || task_admin_of?(task) ||
+                              task&.project&.may_download?(current_user)
         Kit.where(task_id: task_id).each do |x|
           x.snapshot
         end

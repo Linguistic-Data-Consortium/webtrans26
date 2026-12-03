@@ -292,6 +292,9 @@ class TaskUsersController < ApplicationController
              task_admin: task_admin?, constraints: @kit_type.constraints,
              # The editor's transcript download (Project#may_download?).
              may_download: @project.may_download?(current_user) }
+    if (tool = @kit_type.file_tool)
+      data.merge!(file_tool_data(tool))
+    end
     if @kit
       hash = @kit.to_simple_hash
       hash['source']['url'] = url_for @source.file if @source and @source.file
@@ -309,6 +312,45 @@ class TaskUsersController < ApplicationController
     data
   end
   helper_method :work_page_data
+
+  # What the upload or download tool needs beyond the kit (KitType#file_tool):
+  # the record so far, where to resume handing out iids, and — for the user's
+  # own kit — whether they may do the thing at all. The tool shows the reason
+  # rather than failing at S3 or at /kits/all.
+  def file_tool_data(tool)
+    data = { tool: tool, project_name: @project&.name, task_name: @task&.name,
+             file_log: file_log }
+    case tool
+    when 'upload'
+      data[:may_upload] = !!@project&.find_project_user(current_user.id)&.may_write_s3?
+      data[:upload_task_set] = @project&.s3_upload_task_id.present?
+    when 'download'
+      # Every task in the project that has transcripts — not the file tools'
+      # own tasks, whose kits are logs. Only for someone who may download.
+      if @project&.may_download?(current_user)
+        done = Kit.where(state: 'done').group(:task_id).count
+        data[:tasks] = @project.tasks.includes(kit_type: { node_class: :class_def })
+                               .reject { |t| t.kit_type&.file_tool }
+                               .sort_by { |t| t.name.to_s }
+                               .map { |t| { id: t.id, name: t.name, done_kits: done[t.id] || 0 } }
+      end
+    end
+    data
+  end
+
+  # The events recorded in this kit so far, oldest first: one per group, its
+  # labels by name. Read from the log through the graph projection, like
+  # everything else.
+  def file_log
+    return { last_iid: 0, records: [] } unless @kit&.tree_id
+    graph = @kit.graph_projection
+    labels = graph[:labels].group_by { |l| l[:arc_iid] }
+    records = graph[:arcs].sort_by { |a| a[:iid] }.map do |arc|
+      { iid: arc[:iid], name: arc[:name],
+        values: (labels[arc[:iid]] || []).to_h { |l| [ l[:name], l[:value] ] } }
+    end
+    { last_iid: @kit.last_add_iid, records: records }
+  end
 
   def kit_source_helper
     if @kit.source[:uid]
