@@ -497,8 +497,8 @@ transcript text. There's nothing to finish: one kit can hold any number of uploa
 downloads, and marking it done (from the Kits tab) just means their next visit starts
 a new one. A task admin can read a member's record by opening their kit read-only.
 
-The kit types come from `db/seeds.rb`. On an existing instance, create them once with
-`bin/rails runner 'KitType.seed_file_tools!'` (it changes nothing if they're there).
+The kit types are created by a migration (and by `db/seeds.rb` on a new database), so
+an instance has them once it has been deployed with this version.
 
 #### 2.3.3 Project Members
 
