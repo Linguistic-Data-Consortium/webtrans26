@@ -80,8 +80,8 @@ can have either, both or neither. Set `S3_BUCKET`, `S3_ROLE_ARN` and
   writes.
 
 The AWS objects to create — the bucket, the role, and the app's own permission
-to assume it — and the reasoning behind all of the above are in
-`aws/s3_project_prefixes.md`.
+to assume it — are a step-by-step checklist in `aws/s3_project_role.md`, and the
+reasoning behind all of the above is in `aws/s3_project_prefixes.md`.
 
 ## Accounts: by invitation only
 
