@@ -25,7 +25,7 @@ const later = () => new Date(Date.now() + 3600_000).toISOString();
 const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(body(later())) }));
 vi.stubGlobal("fetch", fetchMock);
 
-import { get_session, signed_url, head_object, _reset } from "./s3_session";
+import { get_session, signed_url, head_object, client, _reset } from "./s3_session";
 
 function set_meta(name: string, v: string) {
   document.head.querySelectorAll(`meta[name="${name}"]`).forEach((el) => el.remove());
@@ -79,6 +79,11 @@ describe("what it holds", () => {
     expect(s.bucket).toBe("the-bucket");
     expect(JSON.stringify(localStorage)).not.toContain("SK");
     expect(JSON.stringify(sessionStorage)).not.toContain("SK");
+  });
+
+  test("asks for checksums only where S3 requires them, so a browser File can be the body", async () => {
+    const c: any = await client();
+    expect(c.config.requestChecksumCalculation).toBe("WHEN_REQUIRED");
   });
 
   test("signs with what it was given", async () => {

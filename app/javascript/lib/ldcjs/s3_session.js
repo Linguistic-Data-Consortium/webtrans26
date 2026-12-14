@@ -76,10 +76,18 @@ function get_session(){
 // One S3 client for the page. Its credentials are a provider rather than a
 // value, so the SDK asks again on each request and an expired session is
 // replaced without rebuilding the client.
+//
+// Checksums only where S3 requires them. The SDK's default (WHEN_SUPPORTED)
+// adds a CRC32 to every PutObject by reading the body as a stream, and a
+// browser File isn't one: the upload failed with "t.getReader is not a
+// function". With this the File goes to fetch as it is, unbuffered; TLS still
+// protects it on the way.
+const CLIENT_OPTIONS = { requestChecksumCalculation: 'WHEN_REQUIRED' };
+
 function client(){
   if(s3) return Promise.resolve(s3);
   return get_session().then((s) => {
-    if(!s3) s3 = new S3Client({ region: s.region, credentials: () => get_session().then((x) => x.credentials) });
+    if(!s3) s3 = new S3Client({ ...CLIENT_OPTIONS, region: s.region, credentials: () => get_session().then((x) => x.credentials) });
     return s3;
   });
 }
