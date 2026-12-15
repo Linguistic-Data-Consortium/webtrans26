@@ -17,7 +17,7 @@
   } from '../lib/ldcjs/audio/main.js'
   import { WaveRiff } from '../lib/ldcjs/audio/wave_riff.js'
 
-  let stream            // MediaStream, kept across takes so permission is asked once
+  let stream            // MediaStream, live only while recording
   let recording_object  // the node graph create_node_graph returns
   let audio_context
 
@@ -54,6 +54,17 @@
     return stream
   }
 
+  // create_node_graph's destroy() only stops the stream's tracks when there is
+  // a MediaRecorder, and there isn't one — the worklet replaced it — so the
+  // microphone stays open after a take unless it is closed here. On a page
+  // whose whole claim is that nothing leaves the machine, leaving the
+  // recording indicator lit between takes is the wrong signal.
+  function release_hardware() {
+    if (!stream) return
+    for (const t of stream.getTracks()) t.stop()
+    stream = null
+  }
+
   async function start() {
     error = ''
     try {
@@ -84,14 +95,19 @@
     })
     window.ldc.vars.loop.set('stream_callback', recording_object.analyze)
 
-    // On stop the worklet posts the captured Float32 chunks back.
+    // On stop the worklet posts the captured Float32 chunks back. Releasing
+    // the microphone waits for that message rather than happening in stop(),
+    // so the hand-back cannot race the teardown.
     if (recording_object.worklet) {
       recording_object.worklet.port.onmessage = (e) => {
         const chunks = e.data
         if (chunks && chunks.length) {
           blob = create_blob(chunks, new_builder())
           blob_url = URL.createObjectURL(blob)
+        } else {
+          error = 'Nothing was captured. Check that the right input device is selected.'
         }
+        release_hardware()
       }
     }
     streaming = true
@@ -103,6 +119,9 @@
     if (recording_object) {
       recording_object.destroy()   // posts 'stop'; the worklet returns the chunks
       window.ldc.vars.loop.delete('stream_callback')
+      // With a worklet the microphone is released when the chunks arrive. If
+      // there is none there is no message to wait for, so release now.
+      if (!recording_object.worklet) release_hardware()
     }
   }
 </script>
