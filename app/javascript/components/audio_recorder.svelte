@@ -1,0 +1,145 @@
+<script>
+  // Record from the microphone and save the result as a file on this machine.
+  // Nothing is uploaded and nothing is stored on the server: the WAV is built
+  // in the browser and handed to the download link, and closing the page
+  // discards it.
+  //
+  // Named audio_recorder rather than recorder because "recorder" already means
+  // something else here — work/file_activity.js's make_recorder, which records
+  // what a file tool did, not sound.
+  import Meter from '../lib/ldcjs/audio/meter.svelte'
+  import {
+    getUserMedia,
+    create_blob,
+    filename_from_date,
+    create_node_graph,
+    get_audio_context,
+  } from '../lib/ldcjs/audio/main.js'
+  import { WaveRiff } from '../lib/ldcjs/audio/wave_riff.js'
+
+  let stream            // MediaStream, kept across takes so permission is asked once
+  let recording_object  // the node graph create_node_graph returns
+  let audio_context
+
+  let streaming = $state(false)   // currently capturing
+  let meter_level = $state(0)
+  let blob = $state(null)         // the finished WAV
+  let blob_url = $state(null)     // object URL, for playback and the download
+  let filename = $state('')
+  let error = $state('')
+
+  const new_builder = () => new WaveRiff('recorder')
+
+  const rms = (time_domain) => {
+    let sum = 0
+    for (let i = 0; i < time_domain.length; i++) sum += time_domain[i] * time_domain[i]
+    return Math.sqrt(sum / time_domain.length)
+  }
+  const analyzef = (time_domain) => (meter_level = rms(time_domain))
+
+  // The worklet module has to be registered on the context before use. It is
+  // served from public/, so script-src 'self' covers it and the CSP needs no
+  // change.
+  async function ensure_context() {
+    if (!audio_context) {
+      audio_context = get_audio_context()
+      await audio_context.resume()
+      await audio_context.audioWorklet.addModule('/recording_processor.js')
+    }
+    return audio_context
+  }
+
+  async function access_hardware() {
+    if (!stream) stream = await getUserMedia()
+    return stream
+  }
+
+  async function start() {
+    error = ''
+    try {
+      await access_hardware()
+      await ensure_context()
+    } catch (e) {
+      console.error(e)
+      error = 'Could not use the microphone. The browser may have refused permission, ' +
+              'or the page may not be on https, which it needs to ask.'
+      return
+    }
+
+    // A new take replaces the last one, and its object URL goes with it —
+    // otherwise every take holds its audio in memory for the life of the page.
+    if (blob_url) {
+      URL.revokeObjectURL(blob_url)
+      blob_url = null
+    }
+    blob = null
+    filename = filename_from_date()
+
+    recording_object = create_node_graph({
+      stream,
+      record: true,
+      analyzef,
+      script_processor: false,
+      audio_worklet: true,
+    })
+    window.ldc.vars.loop.set('stream_callback', recording_object.analyze)
+
+    // On stop the worklet posts the captured Float32 chunks back.
+    if (recording_object.worklet) {
+      recording_object.worklet.port.onmessage = (e) => {
+        const chunks = e.data
+        if (chunks && chunks.length) {
+          blob = create_blob(chunks, new_builder())
+          blob_url = URL.createObjectURL(blob)
+        }
+      }
+    }
+    streaming = true
+  }
+
+  function stop() {
+    streaming = false
+    meter_level = 0
+    if (recording_object) {
+      recording_object.destroy()   // posts 'stop'; the worklet returns the chunks
+      window.ldc.vars.loop.delete('stream_callback')
+    }
+  }
+</script>
+
+<div class="recorder">
+  <p class="note">
+    Recordings stay on this computer. Nothing is uploaded, and nothing is kept
+    on the server — leaving the page discards what you have recorded.
+  </p>
+
+  {#if error}<p class="error">{error}</p>{/if}
+
+  <div class="controls">
+    {#if !streaming}
+      <button onclick={start}>{blob ? 'Record again' : 'Record'}</button>
+    {:else}
+      <button onclick={stop}>Stop</button>
+    {/if}
+  </div>
+
+  {#if streaming}
+    <div class="meter"><Meter v={meter_level} clipped={0.99} /></div>
+  {/if}
+
+  {#if blob && !streaming}
+    <div class="playback">
+      <audio controls src={blob_url}></audio>
+      <a class="save" href={blob_url} download={`${filename}.wav`}>Save {filename}.wav</a>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .recorder { display: flex; flex-direction: column; gap: 1rem; max-width: 640px; }
+  .controls button { padding: 0.5rem 1rem; }
+  .note { color: #444; font-size: 0.9rem; }
+  .error { color: #b00020; }
+  .playback { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .save { font-weight: 600; }
+</style>

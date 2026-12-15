@@ -26,6 +26,10 @@ Rails.application.routes.draw do
   get 'password_resets/edit'
 
 
+  # Record from the microphone and save the file locally. Entirely
+  # browser-side: nothing is uploaded and there is no endpoint behind it.
+  get '/audio_recorder', to: 'audio_recorder#show', as: :audio_recorder
+
   get '/documentation',       to: 'documentation#index', as: :documentation_index
   get '/documentation/:slug', to: 'documentation#show',  as: :documentation_show, constraints: { slug: /[A-Za-z0-9_\-]+/ }
 
