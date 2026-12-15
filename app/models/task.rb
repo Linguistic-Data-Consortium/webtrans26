@@ -258,6 +258,29 @@ class Task < ActiveRecord::Base
     kit.save!
   end
 
+  # Give this task the File Upload or File Download page (KitType::FILE_TOOLS),
+  # as Make Upload Task / Make Download Task do on the way to making it the
+  # project's upload or download task: that kit type, and the OnTheFly workflow
+  # that gives each member a kit of their own. +tool+ is "upload" or "download".
+  #
+  # Not on a task that already holds transcription work. Its kits would stop
+  # opening in the transcription tool, which is not what choosing who may
+  # upload or download should do; it says :kept and changes nothing, and the
+  # kit type can still be changed by hand. Returns :already, :set or :kept.
+  def use_file_tool!(tool)
+    return :already if kit_type&.file_tool == tool && workflow&.name == "OnTheFly"
+    return :kept if holds_transcription_work?
+    spec = KitType::FILE_TOOLS.values.find { |v| v[:tool] == tool } or raise ArgumentError, "no file tool #{tool}"
+    update!(kit_type: KitType.find_by!(name: spec[:kit_type]), workflow: Workflow.find_by!(name: "OnTheFly"))
+    :set
+  end
+
+  # Anything annotated in this task under a kit type that isn't a file tool.
+  def holds_transcription_work?
+    return false if kit_type&.file_tool
+    Annotation.where(task_id: id, message: %w[add change]).exists?
+  end
+
   def local_audio?
     kit_type&.constraints&.key?('local_audio') || false
   end

@@ -83,6 +83,38 @@ class FileToolsTest < ActionDispatch::IntegrationTest
     assert_equal kit.uid, data["initt"]["_id"], "the same kit, not a new one"
   end
 
+  test "Make Download Task and Make Upload Task give a fresh task its page" do
+    sign_in_as @alice # owner
+    downloads = Task.create!(name: "dl-#{SecureRandom.hex(3)}", project: @alpha, workflow: workflows(:orderly),
+                             kit_type: kit_types(:basic), status: "active")
+    patch "/projects/#{@alpha.id}", params: { download_task_id: downloads.id }, as: :json
+    assert_equal({ "download" => "set" }, response.parsed_body["file_tool"])
+    downloads.reload
+    assert_equal [ "File Download", "OnTheFly" ], [ downloads.kit_type.name, downloads.workflow.name ]
+
+    uploads = Task.create!(name: "ul-#{SecureRandom.hex(3)}", project: @alpha, workflow: @workflow,
+                           kit_type: kit_types(:basic), status: "active")
+    patch "/projects/#{@alpha.id}", params: { s3_upload_task_id: uploads.id }, as: :json
+    assert_equal({ "upload" => "set" }, response.parsed_body["file_tool"])
+    assert_equal "File Upload", uploads.reload.kit_type.name
+
+    # Again: nothing to do.
+    patch "/projects/#{@alpha.id}", params: { download_task_id: nil }, as: :json
+    patch "/projects/#{@alpha.id}", params: { download_task_id: downloads.id }, as: :json
+    assert_equal({ "download" => "already" }, response.parsed_body["file_tool"])
+  end
+
+  test "a task that holds transcription work keeps its kit type, and still becomes the download task" do
+    task = tasks(:alpha_task_one)
+    Annotation.create!(task_id: task.id, kit_id: 0, tree_id: 0, user_id: @alice.id, message: "add",
+                       value: "5:SegmentListItem,6:Arc,7:Text,8:Speaker", last_iid: 8)
+    sign_in_as @alice
+    patch "/projects/#{@alpha.id}", params: { download_task_id: task.id }, as: :json
+    assert_equal({ "download" => "kept" }, response.parsed_body["file_tool"])
+    assert_equal task.id, @alpha.reload.download_task_id
+    assert_equal kit_types(:basic), task.reload.kit_type
+  end
+
   test "someone outside the download task is told so, and gets no task list" do
     task = file_task("download")
     tu = join(task, @bob)

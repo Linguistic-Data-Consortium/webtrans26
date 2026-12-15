@@ -460,8 +460,8 @@ There's no other field on Project Info — projects only have ID and name in the
 | Open a task (drills into Task Info / Kits / Done Kits / etc. — see §2.4) | Project member. The contents of those task sub-tabs *are* gated further (e.g. Kits requires task admin) — see §2.4. |
 | **Create Task** (dialog: name, then defaults) | **Project admin.** Trigger gated on `project_admin_bool`. New tasks default to workflow=`OnTheFly` and a fresh per-task `KitType` (with `web_audio` + `show_source` constraints) if those aren't specified. The POST `/projects/<id>/tasks` enforces `project_admin?`. |
 | **Delete Task** (after selecting one) | **Project admin.** Trigger gated on `project_admin_bool`. The DELETE `/projects/<id>/tasks/<task_id>` endpoint enforces `project_admin?`. |
-| **Make Upload Task** (after selecting a task) | **Project owner** (so also portal managers), and only on an instance with per-project S3 turned on (§2.6). Makes the selected task the project's upload task: its members may then add files to the project's S3 prefix. The **Upload** column shows `yes` against the current one, and the button doesn't appear while that task is selected. A project has at most one upload task; choosing another moves it. PATCH `/projects/<id>` with `s3_upload_task_id`, which only accepts a task in that project. Deleting the upload task leaves the project with none. |
-| **Make Download Task** / **Remove Download Task** (after selecting a task) | **Project owner** (so also portal managers). Makes the selected task the project's download task — its members may then download the project's work (see *Download task member*, §1) — or, on the current one, removes it, leaving downloads to system admins. The **Download** column shows `yes` against the current one. PATCH `/projects/<id>` with `download_task_id`, which only accepts a task in that project; every change is in the security log (`download_task.changed`). Deleting the task leaves the project with none. |
+| **Make Upload Task** (after selecting a task) | **Project owner** (so also portal managers), and only on an instance with per-project S3 turned on (§2.6). Makes the selected task the project's upload task: its members may then add files to the project's S3 prefix. It also gives the task the **File Upload** kit type and the OnTheFly workflow, unless it already holds transcription work (*Upload and download tasks*, below). The **Upload** column shows `yes` against the current one, and the button doesn't appear while that task is selected. A project has at most one upload task; choosing another moves it. PATCH `/projects/<id>` with `s3_upload_task_id`, which only accepts a task in that project. Deleting the upload task leaves the project with none. |
+| **Make Download Task** / **Remove Download Task** (after selecting a task) | **Project owner** (so also portal managers). Makes the selected task the project's download task — its members may then download the project's work (see *Download task member*, §1) — or, on the current one, removes it, leaving downloads to system admins. Making it also gives the task the **File Download** kit type and the OnTheFly workflow, unless it already holds transcription work; removing it changes nothing about the task. The **Download** column shows `yes` against the current one. PATCH `/projects/<id>` with `download_task_id`, which only accepts a task in that project; every change is in the security log (`download_task.changed`). Deleting the task leaves the project with none. |
 
 The "Open" + "Open Task Info" / "Open Kit List" buttons under the table appear once a row is selected (boiler7 on the task model). "Open Task List" is the same as the parent action; it's there for symmetry.
 
@@ -469,15 +469,19 @@ The "Open" + "Open Task Info" / "Open Kit List" buttons under the table appear o
 
 The upload task and the download task decide *who* may upload or download; giving
 those tasks the **File Upload** or **File Download** kit type gives their members a
-page to do it on. Set up each one like this:
+page to do it on. **Make Upload Task** and **Make Download Task** do both: besides
+choosing who may, they give the task the **File Upload** or **File Download** kit type
+and the **OnTheFly** workflow. So setting one up is:
 
-1. **Create Task** on the project (say *Uploads*, or *Downloads*).
-2. On the new task's **Task Info**, set the kit type to **File Upload** or **File
-   Download**. The workflow must be **OnTheFly**, which is what a new task gets.
-3. Back on **Project Tasks**, select it and click **Make Upload Task** or
-   **Make Download Task**.
-4. Add the people who should upload or download as members of the task (§2.4.6).
+1. **Create Task** on the project (say *Uploads*, or *Downloads*), and select it.
+2. Click **Make Upload Task** or **Make Download Task**.
+3. Add the people who should upload or download as members of the task (§2.4.6).
    They must be project members too.
+
+The buttons leave the kit type alone on a task that already holds transcription work,
+so an annotation task can be the download task and keep opening in the transcription
+tool; a message says so, and its members then download from the dashboard and the
+editor as before. Setting the kit type by hand (on **Task Info**) works too.
 
 A member opens it from their **Work** tab like any task. Instead of the transcription
 tool they get:

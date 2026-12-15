@@ -135,7 +135,16 @@ class ProjectsController < ApplicationController
               audit("download_task.changed", actor: current_user, project: @project.name,
                     task: @project.download_task&.name)
             end
-            @project
+            # Making a task the upload or download task gives it that page too
+            # (Task#use_file_tool!), unless it holds transcription work.
+            file_tool = {}
+            if @project.saved_change_to_s3_upload_task_id? && @project.s3_upload_task
+              file_tool[:upload] = @project.s3_upload_task.use_file_tool!("upload")
+            end
+            if @project.saved_change_to_download_task_id? && @project.download_task
+              file_tool[:download] = @project.download_task.use_file_tool!("download")
+            end
+            file_tool.any? ? @project.as_json.merge(file_tool: file_tool) : @project
           else
             { error: @project.errors.full_messages }
           end

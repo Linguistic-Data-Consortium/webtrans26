@@ -593,12 +593,18 @@
         model_actions.task_user.patch = (x) => controller_actions.task_user.patch(models.task.user_id, x);
         // Under per-project S3, members of this task may write to the project's
         // prefix (Project#s3_upload_task). Owner-only, like any project edit.
+        // What Make Upload/Download Task did to the task's page (Task#use_file_tool!).
+        const file_tool_toast = (outcome, kit_type) => {
+            if(outcome === 'set') toast.success(`its kit type is now ${kit_type}, with the OnTheFly workflow`);
+            if(outcome === 'kept') toast.warning(`its kit type was left alone because it already holds transcription work; set it to ${kit_type} by hand for the ${kit_type.toLowerCase()} page`);
+        };
         model_actions.project.set_upload_task = (task_id) => {
             controller_actions.project.patch(models.project.id, { s3_upload_task_id: task_id })
             .then(y => {
                 // response() would say "created <project>", which this isn't.
                 if(!y || y.error) return response(y);
                 toast.success(`members of task ${task_id} may now upload to ${y.name}`);
+                file_tool_toast(y.file_tool?.upload, 'File Upload');
                 model_actions.project.get_one('tasks');
             });
         };
@@ -611,6 +617,7 @@
                 if(!y || y.error) return response(y);
                 toast.success(task_id ? `members of task ${task_id} may now download from ${y.name}`
                                       : `only administrators may download from ${y.name} now`);
+                file_tool_toast(y.file_tool?.download, 'File Download');
                 model_actions.project.get_one('tasks');
             });
         };
