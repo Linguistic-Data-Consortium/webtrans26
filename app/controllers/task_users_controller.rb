@@ -292,7 +292,11 @@ class TaskUsersController < ApplicationController
              task_admin: task_admin?, constraints: @kit_type.constraints,
              # The editor's transcript download (Project#may_download?).
              may_download: @project.may_download?(current_user) }
-    if (tool = @kit_type.file_tool)
+    # The task's kit type decides as well as the kit's: a member who opened
+    # the task before it was given the File Upload or File Download type has a
+    # kit of the old type, and should still get the page the task is for.
+    # Nothing about that kit stops it holding the records.
+    if (tool = @kit_type.file_tool || @task&.kit_type&.file_tool)
       data.merge!(file_tool_data(tool))
     end
     if @kit

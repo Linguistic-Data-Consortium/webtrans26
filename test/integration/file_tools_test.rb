@@ -67,6 +67,22 @@ class FileToolsTest < ActionDispatch::IntegrationTest
     assert_equal "has_kit", tu.reload.state
   end
 
+  test "a kit made before the task became a download task still opens the download page" do
+    task = Task.create!(name: "late-#{SecureRandom.hex(3)}", project: @alpha, workflow: @workflow,
+                        kit_type: kit_types(:basic), status: "active")
+    tu = join(task, @bob)
+    @alpha.update!(download_task: task)
+    kit = Kit.create!(task: task, kit_type: kit_types(:basic), state: "assigned", user_id: @bob.id,
+                      uid: "early-#{SecureRandom.hex(3)}")
+    tu.update!(state: "has_kit", kit_oid: kit.uid)
+    task.update!(kit_type: KitType.find_by!(name: "File Download"))
+    sign_in_as @bob
+
+    data = work(tu)
+    assert_equal "download", data["tool"]
+    assert_equal kit.uid, data["initt"]["_id"], "the same kit, not a new one"
+  end
+
   test "someone outside the download task is told so, and gets no task list" do
     task = file_task("download")
     tu = join(task, @bob)
