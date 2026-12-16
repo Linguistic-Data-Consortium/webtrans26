@@ -1,9 +1,10 @@
 class Rack::Attack
-  # Off in test. The counters live in a MemoryStore created at boot, so a suite
-  # that signs in more than five times in twenty seconds starts getting 429s and
-  # fails for a reason that has nothing to do with what it is testing --
-  # cloudrecorder's integration tests do exactly that. Disabling it here keeps
-  # test runs deterministic; the throttles themselves are exercised by hand.
+  # Off in test. The counters live in a MemoryStore created at boot, so they
+  # carry across examples: a suite that signs in more than five times in twenty
+  # seconds starts getting 429s and fails for a reason that has nothing to do
+  # with what it is testing. Any suite that signs in once per test reaches that
+  # in six tests. Disabling it here keeps test runs deterministic; the throttles
+  # themselves are exercised by hand.
   self.enabled = false if Rails.env.test?
 
   ### Configure Cache ###
@@ -78,9 +79,11 @@ class Rack::Attack
   # calls `throttled_responder.call(request)` (attack.rb:125). Reading it as
   # env['rack.attack.match_data'] raised NoMethodError, so the first client to
   # hit a limit got a 500 instead of a 429 -- and nothing noticed, because the
-  # only way to reach this code is to be throttled. Found 2026-11-04 when
-  # cloudrecorder's integration tests signed in often enough to trip
-  # logins/ip, which is the only suite in the family that does.
+  # only way to reach this code is to be throttled -- and rack-attack is off in
+  # test (above), so no suite here reaches it at all. Found 2026-11-04 by a
+  # suite elsewhere that signed in often enough to trip logins/ip. Anything
+  # changed below is unverified by this repository's tests: exercise it by
+  # hand.
   self.throttled_responder = lambda do |request|
     match_data = request.env['rack.attack.match_data']
     now = Time.now.to_i

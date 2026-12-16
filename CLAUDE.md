@@ -29,12 +29,17 @@ you changed.
 
 ## This repository is public
 
-Nothing in it may refer to the private apps it shares code with — `wta`,
-`pmacs`, `vital`, `cloudrecorder`, `ugain`. That includes documentation,
-comments and commit messages, and it holds even when one of them is the actual
-evidence for a claim: a reader outside the organisation has no idea what those
-names are, so citing one either puzzles them or hands them an internal project
-name for nothing. Make the claim on its own terms instead.
+Nothing in it may name the unpublished applications it shares code with. That
+includes documentation, comments and commit messages, and it holds even when
+one of them is the actual evidence for a claim: a reader outside the
+organisation has no idea what those names are, so citing one either puzzles
+them or hands them an internal project name for nothing. Make the claim on its
+own terms instead.
+
+The test is whether a reader with nothing but this repository could resolve
+the name. If not, it does not belong here — which is also why this page does
+not list the names: a file explaining which words to avoid, by listing them,
+discloses exactly what it is trying to protect.
 
 The pre-publication scanner does not catch this — it greps for hostnames,
 buckets, AWS identities, keys and developer paths, not for sibling app names.
