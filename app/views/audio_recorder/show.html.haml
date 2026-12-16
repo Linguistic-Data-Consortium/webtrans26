@@ -3,4 +3,12 @@
 
 %h1 Recorder
 
+-# The promise about where the audio goes belongs to the page, not to
+-# audio_recorder.svelte: the same component is embedded in the upload task,
+-# which uploads, and a component carrying this wording would make that page
+-# say the opposite of what it does.
+%p.text-sm.text-gray-600
+  Recordings stay on this computer. Nothing is uploaded, and nothing is kept
+  on the server — leaving the page discards what you have recorded.
+
 #audio_recorder

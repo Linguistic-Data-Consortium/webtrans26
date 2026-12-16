@@ -1,8 +1,16 @@
 <script>
-  // Record from the microphone and save the result as a file on this machine.
-  // Nothing is uploaded and nothing is stored on the server: the WAV is built
-  // in the browser and handed to the download link, and closing the page
-  // discards it.
+  // Record from the microphone and hand back a WAV. Capture happens entirely in
+  // the browser; where the result goes is the caller's business:
+  //
+  //   offer_download   show a Save link, for keeping the take on this machine
+  //   onrecorded(file) called once per take with a File, for a caller that
+  //                    wants to do something else with it (the upload tool
+  //                    queues it)
+  //
+  // Both may be on at once, and with neither the take can only be played back.
+  // This component makes no claim about where the audio goes — a caller that
+  // uploads and a caller that does not would need opposite wording, so the
+  // page says it, not this file.
   //
   // Named audio_recorder rather than recorder because "recorder" already means
   // something else here — work/file_activity.js's make_recorder, which records
@@ -16,6 +24,8 @@
     get_audio_context,
   } from '../lib/ldcjs/audio/main.js'
   import { WaveRiff } from '../lib/ldcjs/audio/wave_riff.js'
+
+  let { offer_download = true, onrecorded = null } = $props()
 
   let stream            // MediaStream, live only while recording
   let recording_object  // the node graph create_node_graph returns
@@ -104,6 +114,9 @@
         if (chunks && chunks.length) {
           blob = create_blob(chunks, new_builder())
           blob_url = URL.createObjectURL(blob)
+          // A File rather than the Blob: the name is what a caller uploading
+          // it will use, and a Blob has none.
+          if (onrecorded) onrecorded(new File([blob], `${filename}.wav`, { type: 'audio/wav' }))
         } else {
           error = 'Nothing was captured. Check that the right input device is selected.'
         }
@@ -127,11 +140,6 @@
 </script>
 
 <div class="recorder">
-  <p class="note">
-    Recordings stay on this computer. Nothing is uploaded, and nothing is kept
-    on the server — leaving the page discards what you have recorded.
-  </p>
-
   {#if error}<p class="error">{error}</p>{/if}
 
   <div class="controls">
@@ -149,7 +157,9 @@
   {#if blob && !streaming}
     <div class="playback">
       <audio controls src={blob_url}></audio>
-      <a class="save" href={blob_url} download={`${filename}.wav`}>Save {filename}.wav</a>
+      {#if offer_download}
+        <a class="save" href={blob_url} download={`${filename}.wav`}>Save {filename}.wav</a>
+      {/if}
     </div>
   {/if}
 </div>
@@ -157,7 +167,6 @@
 <style>
   .recorder { display: flex; flex-direction: column; gap: 1rem; max-width: 640px; }
   .controls button { padding: 0.5rem 1rem; }
-  .note { color: #444; font-size: 0.9rem; }
   .error { color: #b00020; }
   .playback { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .save { font-weight: 600; }

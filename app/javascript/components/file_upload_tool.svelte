@@ -5,8 +5,9 @@
     // page only explains it up front instead of letting S3 refuse.
     import { s3_session_available } from '../lib/ldcjs/service_config';
     import { head_object, put_object } from '../lib/ldcjs/s3_session';
-    import { upload_key, upload_path, clean_folder } from '../work/file_activity';
+    import { upload_key, upload_path, clean_folder, unique_name } from '../work/file_activity';
     import FileActivityLog from './file_activity_log.svelte';
+    import AudioRecorder from './audio_recorder.svelte';
 
     let { data, recorder, records = [], read_only = false } = $props();
 
@@ -21,16 +22,37 @@
                 : null;
 
     let folder = $state('');
-    let chosen = $state([]);      // File objects
+    let chosen = $state([]);      // File objects from the file input
+    let takes = $state([]);       // File objects recorded on this page
     let rows = $state([]);        // { name, path, status, error }
     let busy = $state(false);
     let input;
 
     const folder_ok = $derived(clean_folder(folder) !== null);
 
+    // Takes first, then picked files, in the order each was added. Kept apart
+    // so that picking files after recording doesn't discard the takes --
+    // choosing files replaces the input's own list, which is what the file
+    // input means by a second choice.
+    const queued = $derived([ ...takes, ...chosen ]);
+
     function pick(e){
         chosen = Array.from(e.currentTarget.files || []);
         rows = [];
+    }
+
+    // A take is named for the second it finished in, so two takes inside one
+    // second collide -- and a collision is not a visible error here, since the
+    // second upload simply replaces the first. unique_name is in
+    // work/file_activity.js with the other key helpers, and tested there.
+    function add_take(file){
+        const name = unique_name(file.name, queued.map( (f) => f.name ));
+        takes = [ ...takes, name === file.name ? file : new File([ file ], name, { type: file.type }) ];
+        rows = [];
+    }
+
+    function drop_take(name){
+        takes = takes.filter( (f) => f.name !== name );
     }
 
     function describe(err){
@@ -72,17 +94,25 @@
     }
 
     async function upload_all(){
-        if(!chosen.length || !folder_ok) return;
+        if(!queued.length || !folder_ok) return;
         busy = true;
-        rows = chosen.map( (f) => ({ name: f.name, path: upload_path(folder, f.name), status: 'waiting', error: null, recording: false }) );
+        // Snapshot: `queued` is derived from state this loop clears at the end,
+        // and a take recorded mid-upload must not join a run already counted.
+        const files = queued;
+        rows = files.map( (f) => ({ name: f.name, path: upload_path(folder, f.name), status: 'waiting', error: null, recording: false }) );
         // One at a time: a long list of large files shouldn't contend for the
         // connection, and the record keeps the order they were chosen in.
-        for(let i = 0; i < chosen.length; i++){
-            await upload_one(chosen[i], rows[i]);
+        for(let i = 0; i < files.length; i++){
+            await upload_one(files[i], rows[i]);
         }
         busy = false;
-        chosen = [];
-        if(input) input.value = '';
+        // Clear what this run sent, not the whole queue: a take recorded (or a
+        // file chosen) while the run was in flight has not been uploaded, and
+        // emptying the queue would silently discard it.
+        const sent = new Set(files);
+        takes = takes.filter( (f) => !sent.has(f) );
+        chosen = chosen.filter( (f) => !sent.has(f) );
+        if(input && !chosen.length) input.value = '';
     }
 </script>
 
@@ -115,11 +145,37 @@
                    class="block text-sm text-gray-700 file:mr-3 file:py-2 file:px-4 file:rounded file:border-0 file:bg-gray-100 file:text-gray-800 hover:file:bg-gray-200"
                    data-testid="upload-files" />
         </div>
+
+        <div class="mt-5 pt-4 border-t border-gray-100" data-testid="upload-record">
+            <h3 class="text-sm font-medium text-gray-700">Or record one here</h3>
+            <p class="mt-1 text-sm text-gray-600">
+                Recording needs the microphone, and happens in this browser. A take is
+                added to the list below and uploaded with everything else — nothing is
+                sent until you choose Upload.
+            </p>
+            <div class="mt-3">
+                <AudioRecorder offer_download={false} onrecorded={add_take} />
+            </div>
+        </div>
+
+        {#if takes.length}
+            <ul class="mt-4 text-sm" data-testid="upload-takes">
+                {#each takes as take}
+                    <li class="flex items-center gap-3 py-1 border-t border-gray-100">
+                        <span class="font-mono text-xs break-all">{take.name}</span>
+                        <button type="button" onclick={() => drop_take(take.name)} disabled={busy}
+                                class="text-xs text-gray-600 underline disabled:opacity-50"
+                                data-testid="upload-take-remove">Remove</button>
+                    </li>
+                {/each}
+            </ul>
+        {/if}
+
         <div class="mt-4">
-            <button type="button" onclick={upload_all} disabled={busy || !chosen.length || !folder_ok}
+            <button type="button" onclick={upload_all} disabled={busy || !queued.length || !folder_ok}
                     class="py-2 px-4 rounded bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-50"
                     data-testid="upload-start">
-                {busy ? 'Uploading…' : chosen.length > 1 ? `Upload ${chosen.length} files` : 'Upload'}
+                {busy ? 'Uploading…' : queued.length > 1 ? `Upload ${queued.length} files` : 'Upload'}
             </button>
         </div>
 

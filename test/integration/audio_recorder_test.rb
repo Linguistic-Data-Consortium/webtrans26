@@ -62,6 +62,20 @@ class AudioRecorderTest < ActionDispatch::IntegrationTest
     assert_match(/script-src[^;]*'self'/, csp)
   end
 
+  # The component is embedded in the upload task as well, where it uploads, so
+  # the promise about where audio goes cannot live inside it -- the two pages
+  # need opposite wording. It lives in this view, and this is what checks that
+  # it is still here and still in the view rather than the component.
+  test "the standalone page, and not the component, promises the audio stays local" do
+    sign_in_as @user
+    get audio_recorder_path
+    assert_match(/Nothing is uploaded/i, response.body)
+
+    component = Rails.root.join("app/javascript/components/audio_recorder.svelte").read
+    assert_no_match(/Nothing is uploaded/i, component,
+                    "the component is also embedded where it uploads; this claim belongs to the page")
+  end
+
   # The feature is "saves locally". If an upload route ever appears alongside
   # it, that is a change of kind and should not pass unnoticed.
   test "no server endpoint exists to receive a recording" do

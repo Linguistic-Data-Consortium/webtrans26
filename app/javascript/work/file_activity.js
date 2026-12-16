@@ -165,6 +165,24 @@ export function clean_name(name){
     return base && base !== '.' && base !== '..' ? base : null;
 }
 
+// A name not already in `taken`, by suffixing -2, -3 before the extension.
+//
+// Needed because an upload REPLACES a same-named file in the same folder, and
+// that is not a visible error -- the second upload simply wins. Anything
+// generating names from a clock (a recording named for the second it finished
+// in) can collide, so the queue makes them unique rather than trusting the
+// clock to.
+export function unique_name(name, taken){
+    const set = taken instanceof Set ? taken : new Set(taken || []);
+    if(!set.has(name)) return name;
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let n = 2;
+    while(set.has(`${stem}-${n}${ext}`)) n++;
+    return `${stem}-${n}${ext}`;
+}
+
 // The path below the project's prefix, and the key with it.
 export function upload_path(folder, name){
     const f = clean_folder(folder);

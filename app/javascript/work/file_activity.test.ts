@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
     event_messages, reply_problem, make_recorder,
-    clean_folder, upload_path, upload_key, zip_name, options_label, LAYOUTS
+    clean_folder, upload_path, upload_key, unique_name, zip_name, options_label, LAYOUTS
 } from './file_activity';
 
 describe('event_messages', () => {
@@ -114,4 +114,35 @@ describe('downloads', () => {
         expect(options_label({ speaker: true, section: false, headers: true })).toBe('speaker, headers');
         expect(options_label({})).toBe('none');
     });
+});
+
+describe("unique_name", () => {
+  it("leaves a name alone when nothing has it", () => {
+    expect(unique_name("20261216T120000.wav", [])).toBe("20261216T120000.wav");
+  });
+
+  it("suffixes before the extension, not after it", () => {
+    expect(unique_name("take.wav", ["take.wav"])).toBe("take-2.wav");
+  });
+
+  it("keeps counting past the first suffix", () => {
+    expect(unique_name("take.wav", ["take.wav", "take-2.wav"])).toBe("take-3.wav");
+  });
+
+  it("skips a suffix already in use rather than overwriting it", () => {
+    expect(unique_name("take.wav", ["take.wav", "take-3.wav"])).toBe("take-2.wav");
+    expect(unique_name("take.wav", ["take.wav", "take-2.wav", "take-3.wav"])).toBe("take-4.wav");
+  });
+
+  it("handles a name with no extension", () => {
+    expect(unique_name("notes", ["notes"])).toBe("notes-2");
+  });
+
+  it("treats a leading dot as the whole name, not an extension", () => {
+    expect(unique_name(".hidden", [".hidden"])).toBe(".hidden-2");
+  });
+
+  it("accepts a Set as well as an array", () => {
+    expect(unique_name("take.wav", new Set(["take.wav"]))).toBe("take-2.wav");
+  });
 });
