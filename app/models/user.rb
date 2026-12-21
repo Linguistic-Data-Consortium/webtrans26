@@ -300,7 +300,10 @@ class User < ApplicationRecord
     update_columns(
       access_digest: User.digest(access_token),
       access_created_at: Time.zone.now,
-      access_created_by: created_by
+      access_created_by: created_by,
+      # A new link is a new story: without this, a row revoked once would go on
+      # reading "revoked" after the next link was claimed.
+      access_revoked_at: nil
     )
     access_token
   end
@@ -310,8 +313,42 @@ class User < ApplicationRecord
     update_columns(access_digest: nil)
   end
 
+  # Cut an outstanding link off before anyone uses it. Clearing the digest is
+  # all it takes to stop the link working; access_revoked_at exists so the
+  # invitations list can tell this apart from the same digest being cleared by
+  # someone claiming the link, which is the only other way it goes empty.
+  def revoke_access_link!
+    update_columns(access_digest: nil, access_revoked_at: Time.zone.now)
+  end
+
   def access_link_pending?
     access_digest.present?
+  end
+
+  # Every account an access link was ever made for, so the invitations list is
+  # a record and not just a to-do list. access_created_at is what makes it
+  # durable: access_digest is cleared the moment a link is used, which is
+  # exactly when an administrator wants to see that it was.
+  scope :access_linked, -> { where.not(access_created_at: nil) }
+
+  # What became of the most recent link for this account.
+  #
+  #   outstanding  made, unused, still inside its week
+  #   expired      made, unused, past its week — the digest is still there, so
+  #                this is the state the list used to report as "not used yet"
+  #   revoked      cut off by an administrator before it was used
+  #   used         the digest is gone and nobody revoked it, so it was claimed
+  #
+  # Only the latest link is described: minting another overwrites the digest
+  # and the timestamps, and the per-link history is in the audit log
+  # (access_link.created, access_link.revoked, access_link.used).
+  def access_link_state
+    if access_digest.blank?
+      return access_revoked_at.present? ? "revoked" : "used"
+    end
+
+    lifetime = TOKEN_LIFETIMES.dig(:access, 1)
+    access_created_at.nil? || access_created_at < lifetime.ago ? "expired" : "outstanding"
   end
 
   def create_invite_digest(sent_by)

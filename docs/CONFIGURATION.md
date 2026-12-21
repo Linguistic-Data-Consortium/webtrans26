@@ -101,7 +101,7 @@ signs the person in and has them choose a password.
 Two branches in `PasswordsController#create`:
 
 1. **`MAIL_ENABLED=true`** — the usual self-service flow. We send a signed-token reset link to the address; the recipient clicks it and sets a new password. The email goes out from a background job, so a known address and an unknown one answer equally fast and the response time can't tell anyone which addresses have accounts.
-2. **Mail disabled (the default)** — nothing is reset. Without mail there is no way to prove the requester owns the address, so the page and `POST /passwords` only tell the user to ask a portal manager or administrator for an access link (`/access_links`, see the User Guide). Opening it signs them in and takes them straight to choosing a new password, without asking for the old one.
+2. **Mail disabled (the default)** — nothing is reset. Without mail there is no way to prove the requester owns the address, so the page and `POST /passwords` only tell the user to ask a portal manager or administrator for an access link (`/access_links`, see the User Guide). Opening it signs them in and takes them straight to choosing a new password, without asking for the old one. The token sits in the URL's fragment and the page it opens has no side effect of its own — a script on it posts the token — so a link previewer or mail scanner fetching the URL does not spend the link.
 
    Earlier versions set the submitted password and deactivated the account. That let anyone who knew an address lock its owner out, and choose the password an administrator would later reactivate.
 

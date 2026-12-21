@@ -261,7 +261,7 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
     alice = users(:alice)
     fail_sign_in(alice, 3)
     assert alice.reload.locked?
-    get access_link_path(alice.id, alice.create_access_digest(users(:admin).id))
+    post claim_access_link_url, params: { id: alice.id, token: alice.create_access_digest(users(:admin).id) }
     assert_not alice.reload.locked?
   end
 end

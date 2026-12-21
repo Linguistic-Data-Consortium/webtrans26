@@ -180,8 +180,26 @@ Rails.application.routes.draw do
   # One-time sign-in links: index/create are the admin side (JSON), and
   # /access/:id/:token is the link a new user clicks.
   resources :access_links, only: [ :index, :create ]
-  get '/access/:id/:token', to: 'access_links#show', as: :access_link,
-      constraints: { token: /[A-Za-z0-9_\-]+/ }
+  # Named revoke_ rather than taken from the resource: `resources ... :destroy`
+  # would claim the name `access_link`, which the claim page below already has.
+  # The name says what it does, which is better anyway.
+  delete '/access_links/:id', to: 'access_links#destroy', as: :revoke_access_link,
+         constraints: { id: /\d+/ }
+  # A one-time sign-in link is /access/:id#<token>. The token is in the
+  # fragment, which a browser never sends, so opening the page has no effect —
+  # whatever fetches a link in an email or a chat message (a preview bot, a
+  # URL-defence proxy, a mail scanner) cannot spend it. The page's script posts
+  # the token to #claim, and that is the only thing that activates the account,
+  # spends the link and makes a session. Same shape as the reset link;
+  # see PasswordsController#claim.
+  get  '/access/:id',   to: 'access_links#show',  as: :access_link,
+       constraints: { id: /\d+/ }
+  post '/access/claim', to: 'access_links#claim', as: :claim_access_link
+  # Links minted before 2026-12-18 carry the token in the path. Honoured, and
+  # also without a side effect: the page fills the field in instead of reading
+  # a fragment. Delete this once none can still be inside its seven days.
+  get  '/access/:id/:token', to: 'access_links#show', as: :legacy_access_link,
+       constraints: { id: /\d+/, token: /[A-Za-z0-9_\-]+/ }
   resources :features, except: [ :new, :edit ]
 
   post '/token', to: 'cognito_token#get_credentials'

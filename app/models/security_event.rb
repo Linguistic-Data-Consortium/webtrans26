@@ -48,6 +48,7 @@ class SecurityEvent < ApplicationRecord
     "mfa.recovery_codes_renewed" => "Made new recovery codes",
     "mfa.reset"                  => "Two-step sign-in cleared by an administrator",
     "access_link.created"        => "An access link was made for the account",
+    "access_link.revoked"        => "An access link was revoked before it was used",
     "access_link.used"           => "Signed in with an access link",
     "invite.sent"                => "Invited",
     "group.added"                => "Added to a group (Portal Managers and Project Managers grant roles)",

@@ -1,0 +1,67 @@
+<%#
+  For links of the form <path>#<token> — a one-time sign-in link, an emailed
+  password reset. The fragment never reaches the server, so this script reads
+  it, takes it out of the address bar and the history, and posts it to `url`.
+
+  The page rendering this must have NO side effect of its own, and the action
+  posted to must hold all of them. That is the whole point: a link sitting in
+  an email or a chat message is fetched by preview bots, URL-defence proxies
+  and mail scanners before its recipient clicks, and a link spent by a fetch
+  is a link the recipient is told has expired.
+
+  Locals:
+    url      where the token is posted
+    waiting  what to say while the script works
+    missing  what to say when there is no token — a string, or safe markup
+    token    a token the server already knows, for a link that carries it in
+             the path rather than the fragment. Optional; when given, a
+             Continue button appears for anyone without JavaScript.
+    fields   extra hidden fields the action needs, e.g. { id: 7 }. Optional.
+%>
+<% token = local_assigns.fetch(:token, nil).presence %>
+<% fields = local_assigns.fetch(:fields, {}) %>
+
+<%# turbo: false explicitly. The script's form.submit() fires no submit event
+    so Turbo would not intercept it anyway, but the Continue button below is a
+    real click and would be. %>
+<%= form_with url: url, method: :post, id: "fragment-claim", data: { turbo: false } do |form| %>
+  <% fields.each do |name, value| %>
+    <%= form.hidden_field name, value: value, id: "fragment-claim-#{name}" %>
+  <% end %>
+  <%= form.hidden_field :token, value: token, id: "fragment-claim-token" %>
+  <% if token %>
+    <noscript>
+      <%= form.submit "Continue", class: "mt-4 w-full justify-center rounded-md border border-transparent shadow-sm px-3 py-1 bg-gray-200 hover:bg-gray-300" %>
+    </noscript>
+  <% end %>
+<% end %>
+
+<p id="fragment-claim-waiting" class="mt-4 text-sm text-gray-600"><%= waiting %></p>
+<p id="fragment-claim-missing" class="mt-4 text-sm text-gray-600" hidden><%= missing %></p>
+<noscript>
+  <p class="mt-4 text-sm text-gray-600">
+    <% if token %>
+      With JavaScript off, press Continue above to use your link.
+    <% else %>
+      This page needs JavaScript turned on.
+    <% end %>
+  </p>
+</noscript>
+
+<%= nonced_javascript_tag do %>
+  (function () {
+    var field = document.getElementById("fragment-claim-token");
+    var token = window.location.hash.replace(/^#/, "");
+    // Out of the address bar and the history entry either way.
+    if (window.location.hash) history.replaceState(null, "", window.location.pathname);
+    // A link carrying its token in the path has it in the field already, with
+    // no fragment to read.
+    if (token) field.value = token;
+    if (!field.value) {
+      document.getElementById("fragment-claim-waiting").hidden = true;
+      document.getElementById("fragment-claim-missing").hidden = false;
+      return;
+    }
+    document.getElementById("fragment-claim").submit();
+  })();
+<% end %>

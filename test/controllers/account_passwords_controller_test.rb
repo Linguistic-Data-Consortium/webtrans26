@@ -127,7 +127,7 @@ class AccountPasswordsControllerTest < ActionDispatch::IntegrationTest
   test "after an access link, a password is chosen without the old one" do
     user = users(:unactivated)
     token = user.create_access_digest(users(:admin).id)
-    get access_link_path(user.id, token)
+    post claim_access_link_url, params: { id: user.id, token: token }
     assert_redirected_to edit_account_password_path
     follow_redirect!
     assert_select "input[name='current_password']", count: 0

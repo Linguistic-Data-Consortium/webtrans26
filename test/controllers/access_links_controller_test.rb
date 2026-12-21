@@ -12,6 +12,25 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
     JSON.parse(@response.body)
   end
 
+  # The token is in the fragment, so a test has to split it out the way the
+  # page's script does: the browser sends the path, the script posts the token.
+  def split(url)
+    path, token = URI.parse(url).then { |u| [ u.path, u.fragment ] }
+    [ path, token, path[%r{/access/(\d+)}, 1] ]
+  end
+
+  # What opening the link does in a browser: fetch the page, then post what the
+  # page's own form carries. Taking the id from the rendered form rather than
+  # from the path is the point -- the form is the only thing that tells #claim
+  # which account this is, and a harness that supplies it from elsewhere would
+  # pass with the field missing.
+  def claim(url)
+    path, token, = split(url)
+    get path
+    id = css_select("#fragment-claim-id").first&.[]("value")
+    post claim_access_link_url, params: { id: id, token: token }
+  end
+
   # ── create ───────────────────────────────────────────────────────────────
 
   test "an admin can create an account and get a one-time link back" do
@@ -24,7 +43,7 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
     assert_not user.activated, "a new account starts inactive"
     assert user.access_digest.present?, "the link's digest is stored"
     assert_equal @admin.id, user.access_created_by
-    assert_match %r{/access/#{user.id}/}, @body["url"]
+    assert_match %r{/access/#{user.id}#}, @body["url"]
   end
 
   test "a portal manager can create a link too" do
@@ -83,7 +102,7 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
 
     assert_no_difference -> { User.count } do
       body = mint_for("again@example.com", "ignored-name")
-      assert_match %r{/access/#{user.id}/}, body["url"]
+      assert_match %r{/access/#{user.id}#}, body["url"]
     end
     assert_not_equal first_digest, user.reload.access_digest, "a new token replaces the old one"
     assert_equal "again", user.name, "the existing name is kept"
@@ -114,7 +133,7 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
 
     user = User.find_by(email_address: "clicker@example.com")
     assert_difference -> { user.sessions.count }, 1 do
-      get url
+      claim url
     end
     assert_redirected_to edit_account_password_path # to choose a password
     assert user.reload.activated, "the account is activated by the click"
@@ -129,7 +148,7 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
     user = User.find_by(email_address: "late@example.com")
     user.update_columns(access_created_at: 8.days.ago)
     assert_no_difference -> { user.sessions.count } do
-      get url
+      claim url
     end
     assert_redirected_to new_session_path
     assert_not user.reload.activated
@@ -141,11 +160,11 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
     delete session_url
 
     user = User.find_by(email_address: "oneshot@example.com")
-    get url
+    claim url
     assert_redirected_to edit_account_password_path
 
     assert_no_difference -> { user.sessions.count } do
-      get url
+      claim url
     end
     assert_redirected_to new_session_path
     assert_match(/no longer valid/, flash[:alert])
@@ -158,14 +177,14 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
 
     user = User.find_by(email_address: "wrongtoken@example.com")
     assert_no_difference -> { user.sessions.count } do
-      get access_link_path(user.id, "not-the-real-token")
+      post claim_access_link_url, params: { id: user.id, token: "not-the-real-token" }
     end
     assert_redirected_to new_session_path
     assert_not user.reload.activated
   end
 
   test "an unknown user id does not sign anyone in" do
-    get access_link_path(0, "whatever")
+    post claim_access_link_url, params: { id: 0, token: "whatever" }
     assert_redirected_to new_session_path
   end
 
@@ -174,14 +193,98 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
   test "a user with no outstanding link cannot be signed in" do
     assert_nil @alice.access_digest
     assert_no_difference -> { @alice.sessions.count } do
-      get access_link_path(@alice.id, "anything")
+      post claim_access_link_url, params: { id: @alice.id, token: "anything" }
     end
     assert_redirected_to new_session_path
   end
 
+  # ── the page spends nothing: the whole reason for the two steps ──────────
+
+  # A link in an email or a message is fetched by things that are not its
+  # recipient — preview bots, URL-defence proxies, mail scanners. Before the
+  # claim step existed, each of those activated the account, spent the
+  # single-use link and was handed the session, and the recipient was told the
+  # link was no longer valid.
+  test "fetching the page does not spend the link, activate anyone, or sign anyone in" do
+    sign_in_as @admin
+    url = mint_for("previewed@example.com", "previewed")["url"]
+    delete session_url
+
+    user = User.find_by(email_address: "previewed@example.com")
+    path, = split(url)
+
+    assert_no_difference -> { user.sessions.count } do
+      3.times { get path }   # as many previewers as you like
+    end
+    assert_response :success
+    assert user.reload.access_digest.present?, "the link is still unspent"
+    assert_not user.activated, "the account is still inactive"
+
+    # And the recipient's own claim still works afterwards.
+    assert_difference -> { user.sessions.count }, 1 do
+      claim url
+    end
+    assert_redirected_to edit_account_password_path
+  end
+
+  # The fragment is what keeps the token off the wire. If the page ever starts
+  # needing it in the path, that protection is gone.
+  test "the page needs no token: the token is in the fragment, which is never sent" do
+    sign_in_as @admin
+    url = mint_for("fragment@example.com", "fragment")["url"]
+    delete session_url
+
+    path, token = split(url)
+    assert token.present?, "the token is in the fragment"
+    assert_not_includes path, token, "and not in the path the browser sends"
+
+    get path
+    assert_response :success
+    assert_no_match token, @response.body, "the page cannot echo a token it never received"
+  end
+
+  # The whole flow rests on one inline script, and the policy admits no inline
+  # script without the request's nonce. A page that renders and a page whose
+  # script runs are different things.
+  test "the page's script carries a nonce the policy admits" do
+    sign_in_as @admin
+    url = mint_for("nonce@example.com", "nonce")["url"]
+    delete session_url
+
+    path, = split(url)
+    get path
+    nonce = @response.body[/<script[^>]*\bnonce="([^"]+)"/, 1]
+    assert nonce.present?, "the claim script must be nonced or it will not run"
+    assert_includes @response.headers["Content-Security-Policy"].to_s, "'nonce-#{nonce}'"
+  end
+
+  # Links handed out before the claim step existed carry the token in the path.
+  # They must still work, and must still not be spent by a fetch.
+  test "a legacy path link is honoured, and fetching it still spends nothing" do
+    sign_in_as @admin
+    url = mint_for("legacy@example.com", "legacy")["url"]
+    delete session_url
+
+    user = User.find_by(email_address: "legacy@example.com")
+    _, token = split(url)
+    legacy = legacy_access_link_path(user.id, token)
+
+    assert_no_difference -> { user.sessions.count } do
+      get legacy
+    end
+    assert_response :success
+    assert user.reload.access_digest.present?, "a fetch of the legacy URL spends nothing"
+    # The page carries the token forward so the script can post it.
+    assert_match token, @response.body
+
+    assert_difference -> { user.sessions.count }, 1 do
+      post claim_access_link_url, params: { id: user.id, token: token }
+    end
+  end
+
   # ── index ────────────────────────────────────────────────────────────────
 
-  test "index lists the accounts with an outstanding link" do
+  test "index lists accounts a link was made for" do
     sign_in_as @admin
     mint_for("pending@example.com", "pending")
     get access_links_url, as: :json
@@ -192,16 +295,164 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
     assert_equal false, row["activated"]
   end
 
-  test "a spent link drops off the index" do
+  # The reported complaint: an invitation made and then used left no trace, so
+  # the administrator could not tell it from one that was never recorded.
+  test "a used link stays on the index, marked used" do
     sign_in_as @admin
     url = mint_for("spent@example.com", "spent")["url"]
-    get url # consumes it, and switches the session to the new user
+    claim url # spends it, and switches the session to the new user
     delete session_url
 
     sign_in_as @admin
     get access_links_url, as: :json
-    emails = JSON.parse(@response.body)["users"].map { |r| r["email"] }
-    assert_not_includes emails, "spent@example.com"
+    row = JSON.parse(@response.body)["users"].find { |r| r["email"] == "spent@example.com" }
+    assert row, "a used invitation is still a record of an invitation"
+    assert_equal "used", row["state"]
+    assert_equal true, row["activated"]
+    assert_equal @admin.name, row["created_by"]
+  end
+
+  test "an outstanding link is told apart from one past its week" do
+    sign_in_as @admin
+    mint_for("fresh@example.com", "fresh")
+    mint_for("stale@example.com", "stale")
+    User.find_by(email_address: "stale@example.com").update_columns(access_created_at: 8.days.ago)
+
+    get access_links_url, as: :json
+    rows = JSON.parse(@response.body)["users"].index_by { |r| r["email"] }
+    assert_equal "outstanding", rows["fresh@example.com"]["state"]
+    # It used to be listed as "not used yet", which it is — and it no longer
+    # works, which matters more.
+    assert_equal "expired", rows["stale@example.com"]["state"]
+  end
+
+  # Minting again for the same address replaces the digest, so the row
+  # describes the latest link and the earlier one is gone from the account.
+  test "a fresh link for the same address puts the row back to outstanding" do
+    sign_in_as @admin
+    url = mint_for("again@example.com", "again")["url"]
+    claim url
+    delete session_url
+
+    sign_in_as @admin
+    mint_for("again@example.com", "again")
+    get access_links_url, as: :json
+    row = JSON.parse(@response.body)["users"].find { |r| r["email"] == "again@example.com" }
+    assert_equal "outstanding", row["state"]
+    assert_equal true, row["activated"], "the account stays activated; the link is what was reissued"
+  end
+
+  # ── revoke ───────────────────────────────────────────────────────────────
+
+  test "revoking stops the link working and says so, without touching the account" do
+    sign_in_as @admin
+    url = mint_for("cutoff@example.com", "cutoff")["url"]
+    user = User.find_by(email_address: "cutoff@example.com")
+
+    delete revoke_access_link_url(user.id), as: :json
+    assert_response :success
+    assert_match(/revoked/, JSON.parse(@response.body)["ok"])
+    assert_nil user.reload.access_digest
+    assert user.access_revoked_at.present?
+    assert User.exists?(user.id), "the account stays; only the link is cut off"
+
+    delete session_url
+    assert_no_difference -> { user.sessions.count } do
+      claim url
+    end
+    assert_redirected_to new_session_path
+  end
+
+  # The whole reason for the column: both revoking and claiming empty the
+  # digest, so without it the list has to call a revoked link "used".
+  test "a revoked link reads as revoked, not as used" do
+    sign_in_as @admin
+    mint_for("revoked@example.com", "revoked")
+    mint_for("claimed@example.com", "claimed")
+    delete revoke_access_link_url(User.find_by(email_address: "revoked@example.com").id), as: :json
+
+    get access_links_url, as: :json
+    rows = JSON.parse(@response.body)["users"].index_by { |r| r["email"] }
+    assert_equal "revoked", rows["revoked@example.com"]["state"]
+    assert_equal "outstanding", rows["claimed@example.com"]["state"]
+  end
+
+  test "a new link after a revocation reads as outstanding, not still revoked" do
+    sign_in_as @admin
+    mint_for("second@example.com", "second")
+    user = User.find_by(email_address: "second@example.com")
+    delete revoke_access_link_url(user.id), as: :json
+    mint_for("second@example.com", "second")
+
+    assert_nil user.reload.access_revoked_at, "a new link is a new story"
+    get access_links_url, as: :json
+    row = JSON.parse(@response.body)["users"].find { |r| r["email"] == "second@example.com" }
+    assert_equal "outstanding", row["state"]
+  end
+
+  test "revoking is recorded in the security log, with who did it" do
+    sign_in_as @admin
+    mint_for("logged@example.com", "logged")
+    user = User.find_by(email_address: "logged@example.com")
+    assert_difference -> { SecurityEvent.where(event: "access_link.revoked").count }, 1 do
+      delete revoke_access_link_url(user.id), as: :json
+    end
+    event = SecurityEvent.where(event: "access_link.revoked").last
+    assert_equal user.id, event.user_id
+    assert_equal @admin.id, event.actor_id
+  end
+
+  test "there is nothing to revoke once a link has been used" do
+    sign_in_as @admin
+    url = mint_for("already@example.com", "already")["url"]
+    claim url
+    delete session_url
+
+    sign_in_as @admin
+    user = User.find_by(email_address: "already@example.com")
+    delete revoke_access_link_url(user.id), as: :json
+    assert_response :unprocessable_entity
+    assert_match(/no link outstanding/, JSON.parse(@response.body)["error"])
+    # And the row still says used, not revoked.
+    assert_equal "used", user.reload.access_link_state
+  end
+
+  test "a portal manager cannot revoke an admin's link" do
+    sign_in_as @admin
+    mint_for(@admin.email_address, @admin.name)
+    delete session_url
+
+    sign_in_as @pat
+    delete revoke_access_link_url(@admin.id), as: :json
+    assert_response :forbidden
+    assert @admin.reload.access_digest.present?, "the admin's link is untouched"
+  end
+
+  test "a portal manager can revoke an ordinary user's link" do
+    sign_in_as @pat
+    mint_for("ordinary@example.com", "ordinary")
+    user = User.find_by(email_address: "ordinary@example.com")
+    delete revoke_access_link_url(user.id), as: :json
+    assert_response :success
+    assert_nil user.reload.access_digest
+  end
+
+  test "an ordinary user cannot revoke a link" do
+    sign_in_as @admin
+    mint_for("safe@example.com", "safe")
+    delete session_url
+
+    sign_in_as @alice
+    user = User.find_by(email_address: "safe@example.com")
+    delete revoke_access_link_url(user.id), as: :json
+    assert_response :forbidden
+    assert user.reload.access_digest.present?
+  end
+
+  test "revoking an account that never had a link says so" do
+    sign_in_as @admin
+    delete revoke_access_link_url(@alice.id), as: :json
+    assert_response :unprocessable_entity
   end
 
   test "an ordinary user cannot list outstanding links" do

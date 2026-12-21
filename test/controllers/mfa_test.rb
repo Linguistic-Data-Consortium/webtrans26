@@ -145,7 +145,7 @@ class MfaTest < ActionDispatch::IntegrationTest
   test "on: an access link still asks for the code, then lets a password be chosen" do
     secret, = enroll_mfa(@alice)
     with_mfa_enabled do
-      get access_link_path(@alice.id, @alice.create_access_digest(users(:admin).id))
+      post claim_access_link_url, params: { id: @alice.id, token: @alice.create_access_digest(users(:admin).id) }
       assert_redirected_to new_session_mfa_path
       assert_not signed_in?
 

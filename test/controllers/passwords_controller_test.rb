@@ -183,6 +183,37 @@ class PasswordsControllerTest < ActionDispatch::IntegrationTest
     assert_select "input[name='password']", count: 0
   end
 
+  # shared/_fragment_claim is rendered here and by the sign-in link's page, and
+  # a change made for one of them reaches both. These assert this caller's side
+  # of its contract, so the other page's tests are not the only thing holding
+  # the partial up.
+  test "the claim page's script carries a nonce the policy admits" do
+    get reset_password_path
+    nonce = @response.body[/<script[^>]*\bnonce="([^"]+)"/, 1]
+    assert nonce.present?, "the claim script must be nonced or it will not run"
+    assert_includes @response.headers["Content-Security-Policy"].to_s, "'nonce-#{nonce}'"
+  end
+
+  test "the claim page offers a way back when the link is incomplete" do
+    get reset_password_path
+    # Hidden until the script finds no token, but it has to be in the markup.
+    assert_select "#fragment-claim-missing[hidden]" do
+      assert_select "a[href=?]", new_password_path
+    end
+  end
+
+  # No token is known server-side here -- it is only ever in the fragment -- so
+  # there is nothing for a Continue button to submit and it must not appear.
+  test "the claim page offers no Continue button, having no token to send" do
+    get reset_password_path
+    field = css_select("#fragment-claim-token").first
+    assert field, "the field the script fills has to be in the markup"
+    # value: nil renders no value attribute at all, which the script reads as
+    # empty just the same.
+    assert field["value"].blank?, "with no token known server-side it must start empty"
+    assert_select "input[type=submit]", count: 0
+  end
+
   test "claiming the fragment's token holds it in the session and opens the form" do
     post claim_password_reset_path, params: { token: users(:alice).password_reset_token }
     assert_redirected_to reset_password_path

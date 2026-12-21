@@ -1,6 +1,7 @@
 <script>
     import { Toaster } from "$lib/components/ui/sonner";
     import * as Tabs from "$lib/components/ui/tabs";
+    import { access_link_rows } from './access_links';
     import TaskDocids from './task_docids.svelte';
     import CopyTaskMembers from './copy_task_members.svelte';
     import { parse_kits, looks_like_json } from './parse_kits';
@@ -197,8 +198,41 @@
     let access_link_send_email = $state(true); // offered only when mail is configured
     let access_link_emailed = $state(false);
     let access_links_p = $state(Promise.resolve({ users: [] }));
+    let selected_access_link = $state(null);
     function load_access_links(){
+        selected_access_link = null;
         access_links_p = controller_actions.access_link.get_all();
+    }
+    function select_access_link(x, y){
+        set_style(y);
+        selected_access_link = x || null;
+    }
+    // The link itself is never shown twice — only its digest is kept — so the
+    // way to get a working link for someone is to make another. That is the
+    // same call the form above makes: for an address that already exists it
+    // issues a fresh link rather than creating anything.
+    function remint_access_link(){
+        if(!selected_access_link) return;
+        access_link_name = selected_access_link.name || '';
+        access_link_email = selected_access_link.email;
+        create_access_link();
+    }
+    // Cuts an outstanding link off. The account stays, so this is for a link
+    // sent to the wrong address or no longer wanted — not for removing
+    // someone, which is the Users tab's job.
+    function revoke_access_link(){
+        const row = selected_access_link;
+        if(!row) return;
+        if(!confirm(`Stop ${row.email}'s invitation link from working?`)) return;
+        controller_actions.access_link.revoke(row.id)
+        .then( (x) => {
+            if(!x) toast.error('bad response');
+            else if(x.error) toast.error(x.error);
+            else{
+                toast.success(x.ok);
+                load_access_links();
+            }
+        } );
     }
     function create_access_link(){
         access_link_url = '';
@@ -1116,22 +1150,52 @@
         {#await access_links_p}
             <div class="mx-auto w-8 h-8"><Spinner /></div>
         {:then v}
-            {#if v && v.users && v.users.length}
-                <div class="mt-4">
-                    <div class="flex justify-around">Links not used yet</div>
+            <div class="mt-4">
+                <div class="flex justify-around">Invitation links</div>
+                {#if v && v.users && v.users.length}
                     <Table
                         columns={[
                             [ 'Name', 'name', 'col-1' ],
                             [ 'Email', 'email', 'col-2' ],
                             [ 'Created', 'created_at', 'col-1' ],
                             [ 'By', 'created_by', 'col-1' ],
+                            [ 'Link', 'state', 'col-1' ],
+                            [ 'Account', 'account', 'col-1' ],
                         ]}
-                        rows={v.users}
+                        rows={access_link_rows(v.users)}
                         height="200"
-                        selectedf={(x, y) => set_style(y)}
+                        selectedf={(x, y) => select_access_link(x, y)}
                     />
-                </div>
-            {/if}
+                    {#if selected_access_link}
+                        <div class="mt-2 flex flex-wrap items-center gap-3 text-sm">
+                            <span>{selected_access_link.email}</span>
+                            <button type="button" class="{btn}" onclick={remint_access_link}>
+                                {selected_access_link.state_key === 'outstanding' ? 'Replace link' : 'New link'}
+                            </button>
+                            {#if selected_access_link.state_key === 'outstanding'}
+                                <button type="button" class="{btn}" onclick={revoke_access_link}>Revoke</button>
+                            {/if}
+                            <span class="text-gray-600">
+                                {#if selected_access_link.state_key === 'outstanding'}
+                                    A new link replaces the one they have. Revoking stops it without issuing another.
+                                {:else if selected_access_link.state_key === 'expired'}
+                                    Their link ran out after seven days. A new one lasts another seven.
+                                {:else if selected_access_link.state_key === 'revoked'}
+                                    Their link was revoked. A new one is the only way back in without a password.
+                                {:else}
+                                    Their link has been used. A new one is how they get back in without a password.
+                                {/if}
+                            </span>
+                        </div>
+                    {/if}
+                {:else}
+                    <!-- An empty list and a list that never loaded used to look
+                         identical, because nothing was rendered for either. -->
+                    <div class="py-3 text-center text-sm text-gray-600">
+                        No invitation links have been created yet.
+                    </div>
+                {/if}
+            </div>
         {/await}
     </div>
 {/snippet}

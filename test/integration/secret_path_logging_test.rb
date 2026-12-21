@@ -19,7 +19,7 @@ class SecretPathLoggingTest < ActionDispatch::IntegrationTest
   test "an access link's token is masked in the request log" do
     user = users(:unactivated)
     token = user.create_access_digest(users(:admin).id)
-    log = logged { get access_link_path(user.id, token) }
+    log = logged { get legacy_access_link_path(user.id, token) }
     assert_includes log, %(Started GET "/access/#{user.id}/[FILTERED]")
     assert_not_includes log, token
   end

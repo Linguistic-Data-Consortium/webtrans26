@@ -100,7 +100,7 @@ with outbound mail, emailed from the app as well. Opening it:
 
 | What | Where | Notes |
 |---|---|---|
-| Open the invitation link | `/access/<user id>/<token>` | Activates the account, signs the person in, and takes them to **Choose a new password** without asking for an old one (*Password rules*, below). With two-step sign-in on, setting that up comes next. The link works once. |
+| Open the invitation link | `/access/<user id>#<token>` | Activates the account, signs the person in, and takes them to **Choose a new password** without asking for an old one (*Password rules*, below). With two-step sign-in on, setting that up comes next. The link works once — but only a real visit spends it, so a link previewer or mail scanner fetching the URL can't use it up (§2.2.7, *Invites*). |
 
 The sign-in page says accounts are by invitation, in place of a signup link.
 
@@ -263,6 +263,7 @@ The log keeps everything; nothing prunes it.
 | `mfa.recovery_codes_renewed` | Made new recovery codes |
 | `mfa.reset` | Two-step sign-in cleared by an administrator |
 | `access_link.created` | An access link was made for the account |
+| `access_link.revoked` | An access link was revoked before it was used |
 | `access_link.used` | Signed in with an access link |
 | `invite.sent` | Invited |
 | `group.added` | Added to a group (Portal Managers and Project Managers grant roles) |
@@ -396,12 +397,17 @@ the account and hands you a URL to send them yourself — email, chat, phone, pa
 |---|---|
 | **Create Link** (name + email) | Creates an inactive account with a random password nobody needs to know, and returns the invitation link. `POST /access_links`, gated on `portal_manager?` (which includes admins). |
 | *Email the link to them too* | Shown only when outbound mail is on (`MAIL_ENABLED`), and ticked by default. The app sends the link itself, naming you as the inviter, and the page says so. Without mail, copy the link and send it from your own email. |
-| The link | `/access/<user id>/<token>`. Opening it activates the account, starts a session, and takes the person straight to **Choose a new password**, without asking for the old one (*Password rules*, §2.1). If two-step sign-in is on, setting it up follows. |
+| The link | `/access/<user id>#<token>`. Opening it activates the account, starts a session, and takes the person straight to **Choose a new password**, without asking for the old one (*Password rules*, §2.1). If two-step sign-in is on, setting it up follows. |
+| Why the token is after a `#` | A fragment is never sent to the server, and the page it opens does nothing on its own: its script posts the token to finish the job. So anything that merely *fetches* the URL — a chat previewer, a URL-defence proxy, a mail scanner — spends nothing, and the person you sent it to still gets in. Links made before 2026-12-18 have the token in the path and still work. |
 | **Single use** | The click clears the stored digest, so the same URL won't work twice. A refresh, a second click, or a later sign-out all mean the user needs a new link. |
 | **Expiry** | A link not used within 7 days stops working; create another. |
 | Re-issuing | Creating a link for an address that already exists doesn't make a second account — it issues a fresh link for that user and keeps their name. This is also the recovery path for someone who has lost their password on an instance without mail. |
 | **Who for** | A portal manager can create links for anyone except admins and other portal managers; only an admin can create those. A link signs its holder in as that user, so it would otherwise make a portal manager an admin. |
-| **Links not used yet** table | Name / Email / Created / By, for every account with an outstanding link. Rows disappear once the link is spent. |
+| **Invitation links** table | Name / Email / Created / By / Link / Account, for **every** account a link was ever made for — a record, not a to-do list. **Link** is *Waiting* (made, unused, still inside its seven days), *Ran out* (unused and past them), *Revoked* (cut off before anyone used it) or *Used*. **Account** is whether that person can sign in yet. Rows stay after a link is used; the table said "not used yet" and dropped the row the moment the link worked, which read as the invitation never having been recorded. |
+| Selecting a row | Offers **Replace link** / **New link** for that person, and **Revoke** while a link is waiting. The link itself is shown once and never again — only its digest is kept — so making another is how you get a working one. A new link stops the old one working, and clears any earlier revocation, so the row describes the new link rather than the old one. |
+| **Revoke** | Stops a waiting link working without issuing another. The account stays — removing someone is the Users tab's job. `DELETE /access_links/:id`, under the same rule as creating: a portal manager may not revoke an admin's or another portal manager's link, since cutting an administrator off is the other half of being able to act as one. |
+| Revoked or used? | Both leave the digest empty, so the list would have to call them the same thing. `access_revoked_at` is recorded to tell them apart, which is the only reason that column exists. |
+| Nothing there yet | The table says so. It used to render nothing at all, so an empty list and a list that had failed to load looked the same. |
 
 Only the token's digest is stored, so the URL is shown exactly once, when you create
 it — there's no way to look it up afterwards. If you lose it, create another.
@@ -412,8 +418,11 @@ outbound mail, a user who forgets their password can use the ordinary
 password-reset flow (§2.1); without mail, a new link is the only recovery path.
 
 The audit log records each link as `access_link.created` (with `emailed` when the
-app sent it), the new account as `account.created`, and its use as
-`access_link.used`.
+app sent it), the new account as `account.created`, its use as
+`access_link.used`, and a link cut off before use as `access_link.revoked`,
+with who did it. A row in the table describes the **latest** link only, since
+making another overwrites the digest and both timestamps — the log is where the
+history of a particular link is.
 
 #### 2.2.8 Permissions
 

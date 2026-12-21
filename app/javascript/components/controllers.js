@@ -48,6 +48,8 @@ controller_actions.account.change_password = (x) => patchp('/account/password', 
 controller_actions.access_link = {};
 controller_actions.access_link.get_all = () => getp('/access_links');
 controller_actions.access_link.create = (x) => postp('/access_links', x);
+// Cuts an outstanding link off before it is used. The account stays.
+controller_actions.access_link.revoke = (x) => deletep(`/access_links/${x}`);
 controller_actions.group_user = {};
 controller_actions.group_user.not_in = (x, y) => getp(`/groups/${x}/users_not_in?term=${y}`);
 controller_actions.group_user.create = (x) => postp('/group_users', x);
