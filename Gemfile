@@ -88,7 +88,7 @@ gem "vite_ruby",  "= 3.9.2"
 gem 'haml', '5.1.2'
 gem 'jquery-rails-cdn', '1.1.2'
 gem 'paper_trail'#, '12.2.0'
-gem "aws-sdk-rails", '~> 3'
+gem "aws-sdk-rails", '~> 5'
 gem "aws-sdk-s3", '~> 1'
 # Markdown renderer for the in-app documentation viewer (same `.md` files
 # are also browsable directly on GitHub).
