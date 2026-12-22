@@ -94,7 +94,7 @@ gem "aws-sdk-s3", '~> 1'
 # are also browsable directly on GitHub).
 gem "redcarpet"
 gem 'sequel'
-gem 'pg', '1.5.9'
+gem 'pg', '1.7.1'
 gem "recaptcha"
 gem 'csv'
 
