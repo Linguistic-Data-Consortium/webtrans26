@@ -10,12 +10,15 @@ Point straight at the audio and the editor opens with an empty transcript.
 
 ```
 https://ldcresearch.s3.us-east-1.amazonaws.com/CarrieFisher.wav
-s3://my-bucket/interviews/session01.wav
+s3://interviews/session01.wav
 ```
 
-- `http(s)://…` URLs are used as-is.
-- `s3://bucket/key` paths are turned into signed URLs at load time (AWS
-  credentials come from Cognito).
+- `http(s)://…` URLs are used as-is. The browser only loads audio from sites this
+  instance allows; an administrator adds others with `AUDIO_HOSTS`
+  ([Configuration](CONFIGURATION.md)).
+- `s3://…` is a file in the kit's project's area of the instance's S3 bucket,
+  read through a temporary link the server makes. Nothing in it names a bucket:
+  see [Project files in S3](USER_GUIDE.md), §2.6.
 - The waveform only renders for a `.wav` source. Other audio (e.g. `.flac`)
   is resolved but not yet displayed.
 
@@ -33,16 +36,16 @@ It's fetched, then its fields are resolved.
 ```jsonc
 {
   // --- audio: provide one of these ---
-  "wav": "s3://my-bucket/interviews/session01.wav",
+  "wav": "s3://interviews/session01.wav",
   "channels": [                       // OR: multi-channel audio, one path per channel
-    "s3://my-bucket/interviews/session01_A.wav",
-    "s3://my-bucket/interviews/session01_B.wav"
+    "s3://interviews/session01_A.wav",
+    "s3://interviews/session01_B.wav"
   ],
 
   // --- transcript: provide at most one of these ---
-  "tsv": "s3://my-bucket/interviews/session01.tsv",
-  "tdf": "s3://my-bucket/interviews/session01.tdf",
-  "sad_with_aws": "s3://my-bucket/interviews/session01.sad.json"
+  "tsv": "s3://interviews/session01.tsv",
+  "tdf": "s3://interviews/session01.tdf",
+  "sad_with_aws": "s3://interviews/session01.sad.json"
 }
 ```
 
@@ -55,7 +58,8 @@ It's fetched, then its fields are resolved.
 | `sad_with_aws` | Speech-activity segments in the AWS SAD JSON format (below).      |
 
 Every path (`wav`, `channels`, and the transcript files) is resolved the same
-way as a plain source: `s3://` paths are signed, `http(s)://` are used as-is.
+way as a plain source: `s3://` is a file in the project's area, `http(s)://` is
+used as-is.
 
 ### How the transcript loads
 

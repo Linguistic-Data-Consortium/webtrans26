@@ -24,13 +24,9 @@
 # (each segment's length in samples) rather than on words; see FAKE below.
 # BYPASS_CSP=1 and NO_WEBGPU=1 are for diagnosing a model that won't load.
 #
-# Known, October 2026: the real model doesn't load under bin/repl — the
-# Worker's import of onnxruntime's blob: module fails ("no available backend
-# found … Failed to fetch dynamically imported module: blob:…"), on WebGPU and
-# WASM alike. The page's script-src has no blob:, which alone blocks it, but
-# it still fails with the CSP bypassed, so that isn't the whole story. It is
-# the engine, not this feature: whole-file in-browser ASR (Services 5) fails
-# the same way.
+# The profile keeps the model, so a change to what the page may fetch
+# (config/initializers/secure_headers.rb) only shows with it emptied first:
+#   rm -rf tmp/segment_asr_chrome_profile
 #
 # Exit 0 = PASS, 1 = FAIL.
 

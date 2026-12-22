@@ -5,9 +5,9 @@
       "note": "Slug is validated against VALID_SLUG (`/\\A[A-Za-z0-9_\\-]+\\z/`) before the File.read, so it can't escape docs/. Brakeman can't see the regex guard."
     },
     {
-      "fingerprint": "ecc95cdeb6f494bde199f33cb3cea62a4dd05eae706857fca2e93c1a090dff9f",
+      "fingerprint": "b47690a42db8e931be4801cd124b2a1d9d13b4e1d04cbebdcd279f7cae04fc4b",
       "note": "Intentional: @html is HTML produced by Redcarpet from a trusted Markdown file in docs/. The slug guard above ensures the file is one we control."
     }
   ],
-  "updated": "2026-06-04 00:00:00 +0000"
+  "updated": "2026-12-22 00:00:00 +0000"
 }

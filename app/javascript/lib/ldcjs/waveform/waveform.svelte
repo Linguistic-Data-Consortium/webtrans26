@@ -73,12 +73,6 @@
     import parse_tdf from './parse_tdf';
     import { create_transcript } from './download_transcript_helper';
     import { Keyboard } from './keyboard';
-    import { fromCognitoIdentity } from "@aws-sdk/credential-provider-cognito-identity";
-    import { CognitoIdentityClient } from "@aws-sdk/client-cognito-identity";
-    import { TranscribeClient } from "@aws-sdk/client-transcribe";
-    import { S3Client, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
-    import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-    import { getSignedUrlPromise } from '../aws_helper';
 
     // Dialog components (Svelte 5)
     import {

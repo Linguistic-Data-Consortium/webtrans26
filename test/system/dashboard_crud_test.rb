@@ -938,6 +938,27 @@ class DashboardCrudTest < ApplicationSystemTestCase
 
   # ── Invites tab ─────────────────────────────────────────────────────────
 
+  test "inviting someone says whether the email went, and shows the link either way" do
+    sign_in_via_browser users(:admin)
+    invite = ->(name) do
+      find("[role='tab']", text: /\AInvites\z/i, wait: 5).click
+      fill_in "access_link_name", with: name
+      fill_in "access_link_email", with: "#{name}@example.com"
+      click_on "Create Link"
+    end
+
+    failing_mail_server do
+      invite.("notreached")
+      assert_text "The email couldn't be sent. Copy this and send it to them yourself"
+      assert_includes find("input[readonly]").value, "/access/#{User.find_by!(name: "notreached").id}#"
+    end
+    with_mail_enabled do
+      invite.("reached")
+      assert_text "Emailed to them."
+      assert_no_text "couldn't be sent"
+    end
+  end
+
   test "admin sees the invites table on the Invites tab" do
     sign_in_via_browser users(:admin)
 

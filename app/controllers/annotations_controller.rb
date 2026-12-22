@@ -13,7 +13,6 @@ class AnnotationsController < ApplicationController
       iid = m['node']
       message = m['message']
       value = m['value']
-      puts value
       case message
       when 'new'
         parent_id = nil
@@ -68,6 +67,7 @@ class AnnotationsController < ApplicationController
     locked = false
     # this wasn't possible when the qc mode existed, but now seems like the right thing
     @response = if current_user.id != task_user.user_id
+      refused("wrong user")
       [ { :redirect => root_path } ]
     elsif task_user.task.status == 'inactive'
       [ { :redirect => root_path, :message => 'inactive' } ]
@@ -84,6 +84,7 @@ class AnnotationsController < ApplicationController
       @tree = @kit.tree
       @last_ann = Annotation.where(tree_id: @tree.id).last
       @response = if current_user.id != @kit.user_id #or current_user.id != @tree.user_id
+        refused("wrong user")
         [ { :redirect => root_path } ]
       else
         locked = true

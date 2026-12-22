@@ -137,7 +137,7 @@ class TasksController < ApplicationController
               o
             end
           else
-            { error: 'you must be a task admin to do that' }
+            { error: refused('you must be a task admin to do that') }
           end
         )
       end
@@ -150,7 +150,7 @@ class TasksController < ApplicationController
         render json: (
           @project = Project.find(params[:project_id])
           if not project_admin? # uses @project
-            { error: "You must be a project admin to do that." }
+            { error: refused("You must be a project admin to do that.") }
           else
             task = Task.new task_params
             if task.project_id.nil?
@@ -182,7 +182,7 @@ class TasksController < ApplicationController
         @task = params[:task_id].nil? ? Task.find(params[:id]) : Task.find(params[:task_id])
         render json: (
           if not task_admin? # uses @task
-            { error: "You must be a task admin to do that." }
+            { error: refused("You must be a task admin to do that.") }
           elsif params[:meta]
             Feature.where(category: 'task').uniq.each do |x|
               if params[:meta].has_key? x.name
@@ -224,7 +224,7 @@ class TasksController < ApplicationController
         task = params[:task_id].nil? ? Task.find(params[:id]) : Task.find(params[:task_id])
         @project = task.project
         if not project_admin? # uses @project
-          { error: "You must be a project admin to do that." }
+          { error: refused("You must be a project admin to do that.") }
         else
           task.destroy
           render json: { deleted: "Task #{task.name} deleted from project #{task.project_name}" }
@@ -250,7 +250,7 @@ class TasksController < ApplicationController
         if admin
           @project = @task.project
         else
-          flash[:error] = "You must be a task admin to do that."
+          flash[:error] = refused("You must be a task admin to do that.")
           redirect_to root_path
         end
       end
@@ -262,7 +262,7 @@ class TasksController < ApplicationController
           # one; ?rebuild=1 is the Re-snapshot button, which means it.
           render json: @task.graph_snapshot(limit: limit, rebuild: params[:rebuild].present?)
         else
-          render json: { error: "You must be a task admin to do that." }
+          render json: { error: refused("You must be a task admin to do that.") }
         end
       end
     end
@@ -323,7 +323,7 @@ class TasksController < ApplicationController
     #need to define @task so task_admin? in sessions_helper can work
     @task = params[:task_id].nil? ? Task.find(params[:id]) : Task.find(params[:task_id])
     unless task_admin?
-      flash[:error] = "You must be a task admin to do that."
+      flash[:error] = refused("You must be a task admin to do that.")
       redirect_to(root_path)
     end
   end

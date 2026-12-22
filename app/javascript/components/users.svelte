@@ -12,7 +12,8 @@
     import { Textarea } from "$lib/components/ui/textarea";
     import { Button, buttonVariants } from "$lib/components/ui/button";
     import { btn, cbtn, dbtn } from '../lib/ldcjs/work/buttons';
-    import { s3_configured, s3_session_available } from '../lib/ldcjs/service_config';
+    import { project_s3_available } from '../lib/ldcjs/service_config';
+    import { record_download } from '../lib/ldcjs/download_record';
     import { getp, getp_no_catch, postp, postp_no_catch, postpf_no_catch } from '../lib/ldcjs/getp';
     import Help from './help.svelte';
     import Spinner from '../lib/ldcjs/work/spinner.svelte';
@@ -35,13 +36,6 @@
     import { align_transcripts } from './source_comparison';
     import { create_transcript } from '../lib/ldcjs/waveform/download_transcript_helper';
     import { tick } from 'svelte';
-    import { refreshToken, getSignedUrlPromise, s3url, gets3 } from '../lib/ldcjs/aws_helper';
-    import { fromCognitoIdentity } from "@aws-sdk/credential-provider-cognito-identity";
-    import { CognitoIdentityClient } from "@aws-sdk/client-cognito-identity";
-    import { TranscribeClient } from "@aws-sdk/client-transcribe";
-    import { S3Client, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
-    import { Upload } from "@aws-sdk/lib-storage";
-    import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
     import { request_animation_frame_loop_init } from '../lib/ldcjs/request_animation_frame_loop';
     import {
 		set_audio_element_with_url,
@@ -64,18 +58,6 @@
     import AudioPlayer from './audio_player.svelte'
     import BaseDialog from '../lib/ldcjs/waveform/dialogs/BaseDialog.svelte';
     import { mark as guide_mark } from '../lib/guide_state';
-    // refreshToken({
-    //     fromCognitoIdentity,
-    //     CognitoIdentityClient,
-    //     TranscribeClient,
-    //     S3Client,
-    //     GetObjectCommand,
-    //     HeadObjectCommand,
-    //     ListObjectsV2Command,
-    //     PutObjectCommand,
-    //     Upload,
-    //     getSignedUrl
-    // });
     
     let {
         authenticated,
@@ -197,6 +179,8 @@
     let access_link_copied = $state(false);
     let access_link_send_email = $state(true); // offered only when mail is configured
     let access_link_emailed = $state(false);
+    let access_link_email_failed = $state(false);
+    let access_link_busy = $state(false); // emailing it can take a few seconds
     let access_links_p = $state(Promise.resolve({ users: [] }));
     let selected_access_link = $state(null);
     function load_access_links(){
@@ -238,12 +222,15 @@
         access_link_url = '';
         access_link_copied = false;
         access_link_emailed = false;
+        access_link_email_failed = false;
+        access_link_busy = true;
         controller_actions.access_link.create({
             name: access_link_name,
             email_address: access_link_email,
             send_email: access_link_send_email
         })
         .then( (x) => {
+            access_link_busy = false;
             if(!x){
                 toast.error('bad response');
             }
@@ -258,6 +245,7 @@
                 // can't be looked up again. Minting a new one is the remedy.
                 access_link_url = x.url;
                 access_link_emailed = !!x.emailed;
+                access_link_email_failed = !!x.email_failed;
                 access_link_name = '';
                 access_link_email = '';
                 toast.success(x.ok);
@@ -888,7 +876,7 @@
     let url = $state();
     let downloadp = $state(Promise.resolve({}));
     function create_download(task_id){
-        downloadp = get_kits_for_task_all(task_id).then( (data) => {
+        downloadp = get_kits_for_task_all(task_id, 'download').then( (data) => {
             const t = [];
             const zip = new JSZip();
             const folder = zip.folder('transcripts');
@@ -1134,12 +1122,12 @@
                     </label>
                 {/if}
             {/await}
-            <Button variant="secondary" onclick={create_access_link}>Create Link</Button>
+            <Button variant="secondary" onclick={create_access_link} disabled={access_link_busy}>{access_link_busy ? 'Creating…' : 'Create Link'}</Button>
         </form>
         {#if access_link_url}
             <div class="mx-auto mt-4 max-w-3xl rounded-md border border-gray-300 bg-gray-50 p-3">
-                <div class="text-sm text-gray-600">
-                    {#if access_link_emailed}Emailed to them. Here's the link as well, in case it doesn't arrive — it isn't shown again.{:else}Copy this and send it to them — it isn't shown again.{/if}
+                <div class="text-sm {access_link_email_failed ? 'text-red-700' : 'text-gray-600'}">
+                    {#if access_link_email_failed}The email couldn't be sent. Copy this and send it to them yourself — it isn't shown again.{:else if access_link_emailed}Emailed to them. Here's the link as well, in case it doesn't arrive — it isn't shown again.{:else}Copy this and send it to them — it isn't shown again.{/if}
                 </div>
                 <div class="mt-2 flex items-center gap-2">
                     <input class="flex-1 rounded-md border-2 border-gray-300 p-2 font-mono text-sm" readonly value={access_link_url} />
@@ -2107,6 +2095,7 @@
                                                                     <Table
                                                                         bind:this={kits_for_task_table}
                                                                         download={vv.may_download}
+                                                                        ondownload={() => record_download({ what: 'kits table', task_id: models.task.id })}
                                                                         indexf={x => models.kit.index = x}
                                                                         columns={[
                                                                             [ 'ID', 'id', 'col-1' ],
@@ -2182,6 +2171,7 @@
                                                                     <Table
                                                                         key_column="source"
                                                                         download={vv.may_download}
+                                                                        ondownload={() => record_download({ what: 'sources table', task_id: models.task.id })}
                                                                         columns={[
                                                                             [ 'Source', 'source', 'col-5' ],
                                                                             [ 'Users Done', 'done_users', 'col-1' ],
@@ -2288,7 +2278,7 @@
                                                     <button class={buttonVariants({ variant: "secondary" })} title="Nobody but administrators may download" onclick={() => actions.project.set_download_task(null)}>Remove Download Task</button>
                                                 </div>
                                             {/if}
-                                            {#if v.project_owner_bool && s3_session_available() && models.task.id != v.s3_upload_task_id}
+                                            {#if v.project_owner_bool && project_s3_available() && models.task.id != v.s3_upload_task_id}
                                                 <div>
                                                     <button class={buttonVariants({ variant: "secondary" })} title="Members of this task may upload to the project's S3 prefix" onclick={() => actions.project.set_upload_task(models.task.id)}>Make Upload Task</button>
                                                 </div>
@@ -2309,7 +2299,7 @@
                                             [ 'Task', 'name', 'col-2' ],
                                             [ 'Available Kits', 'available_kit_count', 'col-1' ],
                                             [ 'Source UID', 'source_uid', 'col-1' ],
-                                            ...(s3_session_available() ? [ [ 'Upload', 'upload', 'col-1' ] ] : []),
+                                            ...(project_s3_available() ? [ [ 'Upload', 'upload', 'col-1' ] ] : []),
                                             [ 'Download', 'download', 'col-1' ]
                                         ]}
                                         rows={v.tasks}

@@ -47,7 +47,7 @@
         let kits = 0;
         let result;
         try {
-            const kits_data = await getp_no_catch(`/kits/all?task_id=${t.id}`);
+            const kits_data = await getp_no_catch(`/kits/all?task_id=${t.id}&for=download`);
             if(!Array.isArray(kits_data)) throw new Error(kits_data?.error || 'the server refused');
             const zip = new window.JSZip();
             const folder = zip.folder('transcripts');

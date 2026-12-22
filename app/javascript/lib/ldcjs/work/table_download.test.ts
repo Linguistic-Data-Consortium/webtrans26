@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import Table from "./table.svelte";
 import { create_download_tsv, create_download_url, download_filename } from "../download_helper";
 
@@ -26,6 +26,20 @@ describe("the format choice", () => {
     const csv = screen.getByLabelText("CSV") as HTMLInputElement;
     expect(tsv.checked).toBe(true);
     expect(csv.checked).toBe(false);
+  });
+});
+
+describe("saying a file was made", () => {
+  test("once each time, and not before", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:table");
+    const ondownload = vi.fn();
+    const { container } = render(Table, { props: { columns: COLUMNS, rows: ROWS, download: true, ondownload } });
+    await tick();
+    (container.querySelector("input[type=radio][value=yes]") as HTMLInputElement).click();
+    await tick();
+    expect(ondownload).not.toHaveBeenCalled();
+    screen.getByText("Create").click();
+    expect(ondownload).toHaveBeenCalledOnce();
   });
 });
 

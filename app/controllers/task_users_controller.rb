@@ -1,4 +1,6 @@
 class TaskUsersController < ApplicationController
+  include AudioSources
+  before_action :allow_audio_sources, only: [ :get, :read_only ]
 
   # before_action :authenticate
   # source_tasks and copy_from_task do their own task_admin? check and render
@@ -16,10 +18,10 @@ class TaskUsersController < ApplicationController
           # Within the task that was checked: ?task_id= can name a task the
           # caller administers while :id names a task user from anywhere.
           tu = @task.task_users.find_by(id: params[:id])
-          next render(json: { error: 'permission denied' }) unless tu
+          next render(json: { error: refused('permission denied') }) unless tu
           render json: history(tu)
         else
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         end
       end
     end
@@ -35,7 +37,7 @@ class TaskUsersController < ApplicationController
     respond_to do |format|
       format.json do
         if !task_admin? # uses @task, set by the task_admin before_action
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         else
           counts = TaskUser.group(:task_id).count
           tasks = administered_tasks.reject { |t| t.id == @task.id }
@@ -63,14 +65,14 @@ class TaskUsersController < ApplicationController
       format.json do
         source = Task.find_by id: params[:from_task_id]
         if !task_admin? # uses @task
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         elsif source.nil?
           render json: { error: 'no such task' }
         elsif source.id == @task.id
           render json: { error: "#{@task.name} is already this task" }
         elsif !source.admin?(current_user) && !source.project&.admin?(current_user) &&
               !source.project&.owner?(current_user)
-          render json: { error: "you don't administer #{source.name}" }
+          render json: { error: refused("you don't administer #{source.name}") }
         else
           added = []
           skipped = []
@@ -98,7 +100,7 @@ class TaskUsersController < ApplicationController
         @task = Task.find params[:task_id]
         user = User.find_by id: params[:user_id]
         if !task_admin? # uses @task
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         elsif user.nil?
           # No user_id in the request (or an unknown one): report it as a normal
           # JSON error rather than raising RecordNotFound and returning a 404
@@ -123,7 +125,7 @@ class TaskUsersController < ApplicationController
           @task.delete_user tu.user
           render json: { ok: "#{tu.user_name} has been removed from #{@task.name}" }
         else
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         end
       end
     end
@@ -147,7 +149,7 @@ class TaskUsersController < ApplicationController
           end
           render json: { ok: response.join(',') }
         else
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         end
       end
     end
@@ -158,7 +160,7 @@ class TaskUsersController < ApplicationController
   def read_only
     @workflow = Workflow.find params[:id]
     @kit = @workflow.read_only params[:kit_id]
-    return redirect_to(root_path, flash: { error: "You can't view that kit." }) unless kit_reader?(@kit)
+    return redirect_to(root_path, flash: { error: refused("You can't view that kit.") }) unless kit_reader?(@kit)
     @task = @kit.task
     @project = @task.project
     @kit_type = @kit.kit_type
@@ -187,7 +189,7 @@ class TaskUsersController < ApplicationController
       if admin?
         raise Workflow::ReadOnlyError, "read only"
       else
-        raise Workflow::WorkError, 'wrong user'
+        raise Workflow::WorkError, refused('wrong user')
       end
     end
     raise Workflow::TaskInactiveError, 'inactive' if @task.status == 'inactive'
@@ -214,7 +216,7 @@ class TaskUsersController < ApplicationController
 
     @kit = @workflow.work task_user
 
-    raise Workflow::KitLockError, 'wrong user' if @kit.user_id != current_user.id
+    raise Workflow::KitLockError, refused('wrong user') if @kit.user_id != current_user.id
 
     @kit_type = @kit.kit_type
     kit_source_helper
@@ -258,7 +260,7 @@ class TaskUsersController < ApplicationController
     @task = task_user.task
     @project = @task.project
     @workflow = @task.workflow
-    return render(json: { error: 'wrong user' }, status: :forbidden) if task_user.user != current_user
+    return render(json: { error: refused('wrong user') }, status: :forbidden) if task_user.user != current_user
     return render(json: { error: 'That task is inactive.' }, status: :unprocessable_entity) if @task.status == 'inactive'
     unless @task.local_audio? && @workflow.name == 'OnTheFly'
       return render(json: { error: 'this task does not take local audio' }, status: :unprocessable_entity)
@@ -305,11 +307,11 @@ class TaskUsersController < ApplicationController
       hash['source']['size'] = @kit.source[:size] if @kit.source[:type] == 'local'
       data[:manifest] = @manifest if @manifest
       data[:initt] = hash
-      # Under per-project S3 a kit's s3:// source is a key under its project's
-      # prefix in the one bucket, so the client needs both to resolve it — see
-      # lib/ldcjs/s3_source.js. Absent when the mechanism is off, and the
-      # client then resolves s3:// sources exactly as before.
-      data[:s3_project] = { bucket: Rails.application.config.x.s3_bucket, project_id: s3_project_id } if s3_sessions_configured?
+      # Under per-project S3 the client asks S3LinksController for a link to
+      # each s3:// file, naming the kit it's for — see lib/ldcjs/s3_source.js.
+      # Absent when the mechanism is off, and the client then resolves s3://
+      # sources exactly as before.
+      data[:s3_project] = { kit_uid: @kit.uid, project_id: s3_project_id } if project_s3_configured?
     else
       data[:local_audio_url] = "/workflows/#{@task_user.id}/work/#{@workflow.id}/local_audio"
     end
@@ -328,6 +330,7 @@ class TaskUsersController < ApplicationController
     when 'upload'
       data[:may_upload] = !!@project&.find_project_user(current_user.id)&.may_write_s3?
       data[:upload_task_set] = @project&.s3_upload_task_id.present?
+      data[:upload_types] = UploadLimits::EXTENSIONS
     when 'download'
       # Every task in the project that has transcripts — not the file tools'
       # own tasks, whose kits are logs. Only for someone who may download.
@@ -416,13 +419,13 @@ class TaskUsersController < ApplicationController
 
   # Why this kit can't be shown under per-project S3, or nil if it can.
   #
-  # The session policy is what actually stops a user reading another project's
-  # prefix. This makes the refusal legible: without it the page renders, the
-  # audio request comes back 403, and all anyone sees is a console error.
+  # S3LinksController is what actually refuses the audio. This makes the refusal
+  # legible: without it the page renders, the audio request comes back 403, and
+  # all anyone sees is an alert to try refreshing.
   # Only s3:// sources the client resolves itself are affected — a Source row
   # is served by this app, and local:// audio never leaves the browser.
   def s3_source_refusal
-    return nil unless s3_sessions_configured?
+    return nil unless project_s3_configured?
     return nil unless @source.nil? && @kit&.source_uid.to_s.start_with?('s3://')
     project_id = s3_project_id
     if project_id.nil?

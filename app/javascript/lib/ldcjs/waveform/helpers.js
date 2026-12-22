@@ -25,7 +25,6 @@ import { round_to_3_places } from './times';
 import { resolve_audio, entry_source, signed_url_for } from '../s3_source';
 import { getp, getp_wav, postp, getp_simple } from '../getp';
 import { ParseB } from './parse_b';
-import { get_hlt_promise } from '../aws';
 import { hlt_endpoint } from '../service_config';
 import { get } from 'svelte/store';
 import { input_map as inputmap, modifier_event_key, default_modifier } from './bindings';
@@ -214,28 +213,14 @@ function add_sad(k, ldc){
     // f2 a
     // return
     // if(k.match(/\.json$/)) k = k.replace(/json$/, 'wav');
-    // Was a sixth copy of "find the bucket": ldc.resources.bucket, written as a
-    // side effect by whichever resolver ran last, with the key cut out of k by
-    // searching for the bucket name in it. The source rule in s3_source.js
-    // gives both directly, and nothing writes ldc.resources.bucket any more.
     const src = entry_source(k, ldc.resources.urls);
     if(src) return signed_url_for(src);
 }
-    //     return getSignedUrlPromise(bucket, key).then(function(fn) {
-    //       // inputs: ["/NIEUW02/promises/sad_in/#{w.wave_docid}.wav"]
-    //       // inputs: ["/NIEUW02/Armstrong_moon_cut.wav"]
-    //       return ldc_services.sad(o, function(data) {
-    //         return add_timestamps(data);
-    //       });
-    //     });
-    //   }
-    // }
 
 async function add_sad_send(x, ldc){
     let p = add_sad(x, ldc);
     let p2 = p.then( (url) => {
         const o = { type: 'sad', data: { audio: url } };
-        // if(x.startsWith('s3://')) return get_hlt_promise(x, 'sad').then(check_channels);
         return hlt_sad(o, function(data) {
             return check_channels(data);
         } );

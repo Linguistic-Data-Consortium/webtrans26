@@ -99,7 +99,8 @@ let workflow = null;
       window.ldc.resources.manifest = hash.manifest;
       // Present only when the server has per-project S3 on: then a kit's s3://
       // source is a path under its project's prefix rather than a bucket and a
-      // key. Set before anything resolves a source.
+      // key, and the server makes the link to it. Set before anything resolves
+      // a source.
       set_s3_project(hash.s3_project);
       window.ldc.get_constraint = window.get_constraint;
       window.ldc.services_init = window.services_init;

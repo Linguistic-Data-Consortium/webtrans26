@@ -1,7 +1,6 @@
 #!/usr/bin/env ruby
 require "rubygems"
 require "bundler/setup"
-
-ARGV.unshift("--ensure-latest")
-
+# Not --ensure-latest, which Rails puts here: it fails the scan, without scanning,
+# from the day a newer Brakeman is released. Dependabot keeps it up to date.
 load Gem.bin_path("brakeman", "brakeman")

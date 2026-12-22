@@ -1,18 +1,18 @@
 <script>
     // The upload task's page: send files to the project's area in S3 and
-    // record each one in this kit (work/file_activity.js). The permission is
-    // the S3 session's, built from upload-task membership on the server; this
-    // page only explains it up front instead of letting S3 refuse.
-    import { s3_session_available } from '../lib/ldcjs/service_config';
-    import { head_object, put_object } from '../lib/ldcjs/s3_session';
-    import { upload_key, upload_path, clean_folder, unique_name } from '../work/file_activity';
+    // record each one in this kit (work/file_activity.js). The server decides,
+    // file by file, whether this user may and where it goes, and answers with a
+    // link that writes that one file; this page only explains it up front
+    // instead of letting every file be refused.
+    import { project_s3_available } from '../lib/ldcjs/service_config';
+    import { upload_link, put_file } from '../lib/ldcjs/s3_links';
+    import { upload_path, clean_folder, unique_name } from '../work/file_activity';
     import FileActivityLog from './file_activity_log.svelte';
     import AudioRecorder from './audio_recorder.svelte';
 
     let { data, recorder, records = [], read_only = false } = $props();
 
-    const s3 = data.s3_project;
-    const available = s3_session_available() && !!s3;
+    const available = project_s3_available() && !!data.s3_project;
     const reason = !available
         ? 'Uploading needs per-project S3, which isn’t set up on this server.'
         : !data.upload_task_set
@@ -55,38 +55,25 @@
         takes = takes.filter( (f) => f.name !== name );
     }
 
-    function describe(err){
-        const m = err?.message || String(err);
-        if(err?.name === 'AccessDenied' || /access denied/i.test(m)) return 'S3 refused: you may not write here';
-        return m;
-    }
-
     async function upload_one(file, row){
-        const key = upload_key(s3.project_id, folder, file.name);
-        let replaced = 'no';
-        try {
-            await head_object(s3.bucket, key);
-            replaced = 'yes';
-        }
-        catch(err){
-            // Not found is the usual case. Anything else, carry on and let the
-            // put say whether it can write.
-            if(!(err?.name === 'NotFound' || err?.$metadata?.httpStatusCode === 404)) replaced = 'unknown';
-        }
+        const values = { File: file.name, Bytes: file.size };
         row.status = 'uploading';
-        let result = 'uploaded';
         try {
-            await put_object(s3.bucket, key, file, file.type || 'application/octet-stream');
-            row.status = replaced === 'yes' ? 'uploaded (replaced)' : 'uploaded';
+            const link = await upload_link(data.s3_project.kit_uid, folder, file);
+            row.path = link.path;
+            values.Key = link.key;
+            values.Replaced = link.exists;
+            await put_file(link.url, file);
+            row.status = link.exists === 'yes' ? 'uploaded (replaced)' : 'uploaded';
+            values.Result = 'uploaded';
         }
         catch(err){
-            result = `failed: ${describe(err)}`;
             row.status = 'failed';
-            row.error = describe(err);
+            row.error = err?.message || String(err);
+            values.Result = `failed: ${row.error}`;
         }
+        values.Time = new Date().toISOString();
         row.recording = true;
-        const values = { File: file.name, Key: key, Bytes: file.size, Replaced: replaced,
-                         Time: new Date().toISOString(), Result: result };
         recorder.record('upload', values).then( (iid) => {
             row.recording = false;
             records = [ ...records, { iid, name: 'UploadListItem', values } ];
@@ -128,8 +115,9 @@
         <p class="mt-4 p-3 rounded bg-amber-50 border border-amber-200 text-sm text-amber-900" data-testid="file-tool-reason">{reason}</p>
     {:else}
         <p class="mt-3 text-sm text-gray-700">
-            Files go to this project’s area of the S3 bucket. A file with the same name in the
-            same folder is replaced. Each upload is recorded below.
+            Files go to this project’s area of the S3 bucket. Audio, transcripts and JSON can be
+            uploaded, up to 5 GB each. A file with the same name in the same folder is replaced.
+            Each upload is recorded below.
         </p>
         <div class="mt-4 grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
             <label for="upload-folder" class="text-sm font-medium text-gray-700">Folder (optional)</label>
@@ -141,7 +129,7 @@
                 {/if}
             </div>
             <label for="upload-files" class="text-sm font-medium text-gray-700">Files</label>
-            <input id="upload-files" type="file" multiple onchange={pick} disabled={busy} bind:this={input}
+            <input id="upload-files" type="file" multiple accept={data.upload_types?.map( (x) => `.${x}` ).join(',')} onchange={pick} disabled={busy} bind:this={input}
                    class="block text-sm text-gray-700 file:mr-3 file:py-2 file:px-4 file:rounded file:border-0 file:bg-gray-100 file:text-gray-800 hover:file:bg-gray-200"
                    data-testid="upload-files" />
         </div>

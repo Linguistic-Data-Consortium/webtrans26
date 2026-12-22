@@ -26,7 +26,7 @@ class KitsController < ApplicationController
             get_kits
                 # render json: {"aaData" => @kits}
           else
-            { error: 'Permission denied.' }
+            { error: refused('Permission denied.') }
           end
         )
       end
@@ -88,7 +88,7 @@ class KitsController < ApplicationController
     @newState = kit_params[:state]
     @kit = Kit.find_by_uid kit_params[:uid]
     unless @kit && kit_task_admin?(@kit)
-      flash[:error] = "You must be a task admin to do that."
+      flash[:error] = refused("You must be a task admin to do that.")
       return redirect_back(fallback_location: root_path)
     end
     originalState = @kit.state
@@ -115,7 +115,6 @@ class KitsController < ApplicationController
   def get_time_spent
     @kit = Kit.find_by_uid params[:uid]
     return deny_json unless kit_reader?(@kit)
-    puts @kit.time_spent if @kit
     respond_to do |format|
       format.json do
         render :json => { :type => 'success', :message => "#{@kit.time_spent}"}
@@ -152,12 +151,17 @@ class KitsController < ApplicationController
   def get
     @kit = Kit.find_by_uid(params[:uid])
     return deny_json unless kit_reader?(@kit)
+    # This is the whole transcript. A person's own kit is their work; someone
+    # else's, read by an administrator, is worth a record.
+    unless kit_holder?(@kit)
+      audit("kit.viewed", user: current_user, kit: @kit.uid, task: @kit.task&.name, holder: @kit.user&.name)
+    end
     add_meta_values_to_kit
     if params[:task_user_id] == 'readonly'
       elaborate_root_helper unless params[:mode] == 'two'
     else
       task_user = TaskUser.find params[:task_user_id]
-      raise 'wrong user' unless task_user.user == current_user or (params[:editor] == 'true' and kit_task_admin?(@kit))
+      raise refused('wrong user') unless task_user.user == current_user or (params[:editor] == 'true' and kit_task_admin?(@kit))
       elaborate_root_helper task_user, task_user.state unless params[:mode] == 'two'
     end
     respond_to do |format|
@@ -246,7 +250,7 @@ class KitsController < ApplicationController
         render json: (
           wanted = kit_update_params
           if not task_admin?
-            { error: "Only a task admin can edit the kit." }
+            { error: refused("Only a task admin can edit the kit.") }
           elsif wanted[:user_id].present? && !@task.task_users.exists?(user_id: wanted[:user_id])
             { error: "That user isn't a member of this task." }
           elsif @kit.update wanted
@@ -276,7 +280,7 @@ class KitsController < ApplicationController
         # the only thing stopping anyone from making kits here — and now that
         # an entry can name whose kit it is, that matters more.
         unless task_admin? # uses @task
-          render json: { created: 0, kit_ids: [], errors: [ "You must be a task admin to do that." ] }
+          render json: { created: 0, kit_ids: [], errors: [ refused("You must be a task admin to do that.") ] }
           next
         end
         made = []
@@ -322,7 +326,7 @@ class KitsController < ApplicationController
         elsif kit.tree_id.nil?
           render json: { error: "that kit has never been opened, so it has no annotations" }
         elsif !kit_reader?(kit)
-          render json: { error: "permission denied" }
+          render json: { error: refused("permission denied") }
         else
           render json: kit.graph_snapshot
         end
@@ -383,7 +387,7 @@ class KitsController < ApplicationController
         elsif kit.tree_id.nil?
           render json: { error: "that kit has never been opened, so it has no annotations" }
         elsif !kit_reader?(kit)
-          render json: { error: "permission denied" }
+          render json: { error: refused("permission denied") }
         elsif GraphNode.by_tree(kit.tree_id).none? && GraphArc.by_tree(kit.tree_id).none?
           render json: { error: "no graph for that kit yet — build it first" }
         else
@@ -404,6 +408,11 @@ class KitsController < ApplicationController
         task = Task.find_by(id: task_id)
         next deny_json unless project_manager? || task_admin_of?(task) ||
                               task&.project&.may_download?(current_user)
+        # Recorded whatever it's for, since the page's word is all there is on
+        # that: the transcripts have left either way.
+        audit("transcripts.read", user: current_user, task: task&.name, project: task&.project&.name,
+              kits: Kit.where(task_id: task_id, state: 'done').count,
+              for: params[:for] == 'download' ? 'download' : 'comparing on screen')
         Kit.where(task_id: task_id).each do |x|
           x.snapshot
         end

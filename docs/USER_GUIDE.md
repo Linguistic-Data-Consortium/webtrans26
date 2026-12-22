@@ -178,7 +178,6 @@ Duo Mobile or any other TOTP app) as well as their password.
   `bin/rails mfa:reset EMAIL=address`, which clears the authenticator and signs
   the user out everywhere; they set it up again at their next sign-in. Check who
   is asking first — whoever signs in next with the password sets the new one.
-- `/jwts`, when its route is on, takes the code as `otp_code`.
 
 #### Inactive accounts
 
@@ -209,7 +208,8 @@ append-only log — the app can add to it but not change or delete it — with t
 time, the account it concerns, who did it when that's someone else (an
 administrator granting a role, say), the IP address and browser, and a few
 details. Passwords, codes and tokens are never recorded; a failed sign-in for an
-address with no account records the address as typed.
+address with no account records the address as typed, or *(not an address)* when
+it isn't one, in case it was a password.
 
 **Reading it:** `/security_events`, linked from the Account tab for system
 admins. Filter by event, by user (name or email address, matching either the
@@ -271,7 +271,11 @@ The log keeps everything; nothing prunes it.
 | `project_role.changed` | Project owner or admin flag changed |
 | `task_role.changed` | Task admin flag changed |
 | `download_task.changed` | A project's download task was set or cleared (its members may download) |
-| `api_token.issued` | Issued an API token (/jwts) |
+| `access.refused` | Asked for something they may not see or do: what, and what they were told. The same request again within 10 minutes isn't repeated. Opening one of the dashboard's tabs that is for administrators counts, so a few of these are ordinary; many different ones aren't |
+| `kit.viewed` | Read a kit that isn't their own |
+| `transcripts.read` | Read all of a task's finished transcripts at once, to download them or to compare them on screen |
+| `file.downloaded` | Downloaded a transcript from the editor, or a table from the dashboard. The page reports these, having made the file itself |
+| `file.upload_link` | Was given a link to upload a file to a project, and where it goes |
 
 #### View own profile / dashboard ([signed-in user only])
 
@@ -396,7 +400,7 @@ the account and hands you a URL to send them yourself — email, chat, phone, pa
 | What | Detail |
 |---|---|
 | **Create Link** (name + email) | Creates an inactive account with a random password nobody needs to know, and returns the invitation link. `POST /access_links`, gated on `portal_manager?` (which includes admins). |
-| *Email the link to them too* | Shown only when outbound mail is on (`MAIL_ENABLED`), and ticked by default. The app sends the link itself, naming you as the inviter, and the page says so. Without mail, copy the link and send it from your own email. |
+| *Email the link to them too* | Shown only when outbound mail is on (`MAIL_ENABLED`), and ticked by default. The app sends the link itself, naming you as the inviter, and the page says whether it went. Without mail, or if it couldn't be sent, copy the link and send it from your own email. |
 | The link | `/access/<user id>#<token>`. Opening it activates the account, starts a session, and takes the person straight to **Choose a new password**, without asking for the old one (*Password rules*, §2.1). If two-step sign-in is on, setting it up follows. |
 | Why the token is after a `#` | A fragment is never sent to the server, and the page it opens does nothing on its own: its script posts the token to finish the job. So anything that merely *fetches* the URL — a chat previewer, a URL-defence proxy, a mail scanner — spends nothing, and the person you sent it to still gets in. Links made before 2026-12-18 have the token in the path and still work. |
 | **Single use** | The click clears the stored digest, so the same URL won't work twice. A refresh, a second click, or a later sign-out all mean the user needs a new link. |
@@ -497,7 +501,7 @@ tool they get:
 
 | Page | What it does |
 |---|---|
-| **Upload files** | Choose a folder (optional) and one or more files; each is put in the project's area of the S3 bucket at `<project id>/<folder>/<file name>`, replacing a file of the same name. The table shows the `s3://<folder>/<file name>` source a kit in the project uses to read it. Needs per-project S3 (§2.6); without it, or for someone who isn't in the project's upload task, the page says why instead. |
+| **Upload files** | Choose a folder (optional) and one or more files — audio, transcripts or JSON, up to 5 GB each; each is put in the project's area of the S3 bucket at `<project id>/<folder>/<file name>`, replacing a file of the same name. The table shows the `s3://<folder>/<file name>` source a kit in the project uses to read it. Needs per-project S3 (§2.6); without it, or for someone who isn't in the project's upload task, the page says why instead. |
 | **Download transcripts** | Choose one of the project's transcription tasks and what to include (headers, speaker, section), and get a zip of one TSV per finished kit — the same files as the task's **Download Transcript**. Only for members of the project's download task (and system admins); anyone else is told so. |
 
 **The record.** Each person's first visit makes them a kit (that's what OnTheFly does),
@@ -884,13 +888,13 @@ An instance can keep its audio and other files in one Amazon S3 bucket, divided 
 
 | What | Who |
 |---|---|
-| Read a project's files — play a kit's `s3://` audio, load its `s3://` transcript | **Project member.** Being a member of a task, or a task admin, isn't enough on its own: you have to be in the project. |
+| Read a project's files — play a kit's `s3://` audio, load its `s3://` transcript | **Project member who can open the kit** (§1, *Per-kit roles*). Being a member of a task, or a task admin, isn't enough on its own: you have to be in the project. |
 | Add files to a project's area, including replacing a file by adding one with the same name | **Project member who is also a member of the project's upload task.** Project owners and admins are not exempt — an owner who wants to upload adds themselves to the upload task. |
 | Choose the upload task | **Project owner**, or a portal manager (§2.3.2). |
 | Give someone upload permission | **Task admin of the upload task** — add them as a task member (§2.4.6). They also need to be a project member. |
 | Delete a project's files | **Nobody**, through the app. |
 
-Each user's access is worked out when their browser asks for it, from their memberships at that moment, and lasts an hour. **Adding** someone to a project or the upload task takes effect when they next reload the page. **Removing** someone stops the app opening that project's kits for them straight away, but access their browser was already given keeps working until its hour is up — it can't be called back early.
+Access is worked out file by file, when the page needs the file, from memberships at that moment. The page is then given a link to that one file, which works for an hour to play it, or can be used within 15 minutes to upload it. **Adding** someone to a project or the upload task takes effect at once; they may need to reload a page that already refused them. **Removing** or deactivating someone, or their session ending, stops any new links straight away; a link their page already has keeps working until its time is up, for that file only.
 
 #### Uploading
 
@@ -908,7 +912,7 @@ With per-project S3 on, an `s3://` source names a path inside the kit's project,
 
 The same applies to the files a JSON wrapper source points at (its `wav`, `tsv` and so on). Because everything a source says lands inside its own project's folder, no source can name another project's files.
 
-`http(s)` sources, paths, and audio uploaded through the app are unaffected.
+`http(s)` sources, paths, and audio uploaded through the app are unaffected by this. An `http(s)` source has to be on a site the instance allows (`AUDIO_HOSTS`, [Configuration](CONFIGURATION.md)); when it isn't, the page names the site it refused.
 
 #### When the app refuses a kit
 

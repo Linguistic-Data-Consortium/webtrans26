@@ -80,26 +80,28 @@ env:
     # Use webtrans26-db for a db accessory server on same machine via local kamal docker network.
     # DB_HOST: 192.168.0.2
 
-    # Log everything from Rails
+    # Log everything from Rails, the text of transcripts included: every database
+    # query is written out. Not on an instance with real data.
     # RAILS_LOG_LEVEL: debug
 
     # The names this instance answers to; any other Host gets a 403. Same value as
     # proxy.host above. Unset, it answers any host. See docs/CONFIGURATION.md.
     # ALLOWED_HOSTS: your-ip
 
-    # Where this app's S3 bucket lives. Needed for s3:// kit sources and the
-    # Browse tab, which get credentials from Cognito via POST /token — the AWS
-    # SDK raises MissingRegionError without it, before the credentials are even
-    # read, so this is the first thing to set when wiring S3 up. Both are
-    # unavailable until then, and the app says so rather than failing obscurely.
-    # Cognito itself is configured in credentials (cognito_pool_id,
-    # cognito_provider_name).
+    # Per-project S3: s3:// kit sources, and uploads. All three are needed, and
+    # until they are set the app says those are unavailable. The AWS side is a
+    # checklist in aws/s3_project_role.md.
     # AWS_REGION: us-east-1
+    # S3_BUCKET: your-bucket
+    # S3_ROLE_ARN: arn:aws:iam::111122223333:role/webtrans-project-data
 
-    # The speech-activity-detection / ASR service and the bucket it exchanges
-    # work through. Both are off unless set; see config/application.rb.
+    # Other sites kits' audio may come from, for kits with an http(s) source. The
+    # browser refuses any that isn't listed; the S3 bucket above always is.
+    # AUDIO_HOSTS: https://audio.example.org
+
+    # The hosted speech activity detection service. Off unless set; see
+    # docs/CONFIGURATION.md.
     # HLT_ENDPOINT: https://sad.example.org
-    # PROMISE_BUCKET: my-promises
 
     # The annotation guidelines document, opened by `h` then `5` in the tool.
     # Any URL a browser can open. Unset, the tool says none is configured --

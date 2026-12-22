@@ -2,24 +2,8 @@ import { mountSvelteComponents } from '../mount.js';
 import { activeo, urls } from '../lib/ldcjs/waveform/shared.svelte';
 import { set_ldc, init_nodes } from './other';
 import { getp, postp } from '../lib/ldcjs/getp';
-import { refreshToken } from '../lib/ldcjs/aws_helper';
-import { resolve_s3_source, signed_url_for, head_source, sign_into, resolve_audio } from '../lib/ldcjs/s3_source';
-import { fromCognitoIdentity } from "@aws-sdk/credential-provider-cognito-identity";
-import { CognitoIdentityClient } from "@aws-sdk/client-cognito-identity";
-import { TranscribeClient } from "@aws-sdk/client-transcribe";
-import { S3Client, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { is_s3_source, signed_url_for, head_source, sign_into, resolve_audio } from '../lib/ldcjs/s3_source';
 function init(ldc){
-  refreshToken({
-    fromCognitoIdentity,
-    CognitoIdentityClient,
-    TranscribeClient,
-    S3Client,
-    GetObjectCommand,
-    HeadObjectCommand,
-    PutObjectCommand,
-    getSignedUrl
-});
   const obj = ldc.obj2;
   set_ldc(ldc);
   if(obj.nodes) init_nodes(); // a payload with a tree in it, whatever tool this is
@@ -62,7 +46,7 @@ function init(ldc){
   // Resolve a wrapper-referenced path (audio or transcript) to a fetchable URL.
   // s3:// paths are signed; local/manifest paths are used as-is.
   function resolve_url(path){
-    if(resolve_s3_source(path).bucket) return signed_url_for(path);
+    if(is_s3_source(path)) return signed_url_for(path);
     return Promise.resolve(urls[path] || path);
   }
 
@@ -70,7 +54,7 @@ function init(ldc){
   // set_urlsx resolvers can turn the wav into a playable URL. s3:// wavs get a
   // signed URL; local/static wavs map to their own path.
   function ensure_audio_url(wav){
-    if(resolve_s3_source(wav).bucket) return sign_into(urls, wav, wav);
+    if(is_s3_source(wav)) return sign_into(urls, wav, wav);
     if(!urls[wav]) urls[wav] = wav;
     return Promise.resolve({ wav: wav, wav_url: urls[wav] });
   }
@@ -113,10 +97,9 @@ function init(ldc){
     // same rule every other site uses.
     function set_urlsx(kk){
         const k = kk.replace(/\s+$/, '');
-        const found = resolve_s3_source(k);
-        if(found.bucket) {
+        if(is_s3_source(k)) {
             return Promise.resolve(
-                k.match(/wav$/) ? sign_into(urls, k, k) : not_wavx(found, k)
+                k.match(/wav$/) ? sign_into(urls, k, k) : not_wavx(k)
             );
         }
         else{
@@ -124,8 +107,8 @@ function init(ldc){
         }
     }
 
-    function not_wavx(found, k){
-        if(found.key.match(/json$/)){
+    function not_wavx(k){
+        if(k.match(/json$/)){
             return get_jsonx(k);
         }
         else{

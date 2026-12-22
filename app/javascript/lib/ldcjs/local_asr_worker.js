@@ -23,6 +23,9 @@
 
 import { pipeline, env, WhisperTextStreamer } from '@huggingface/transformers';
 import { window_count, count_windows, pipeline_options } from './asr_windows';
+import { own_engine_files } from './asr_engine';
+
+env.backends.onnx.wasm.wasmPaths = own_engine_files(env.backends.onnx.wasm.wasmPaths);
 
 // One pipeline per Worker, kept across runs in case the Worker is reused: the
 // model is the expensive part, and loading it twice would download nothing

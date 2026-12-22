@@ -16,20 +16,32 @@ class Rack::Attack
   ### Throttle Spammy Clients ###
 
   # Throttle all requests by IP (60 requests per minute)
-  # Excludes static assets
+  # Excludes static assets, and what has a limit of its own below
   throttle('req/ip', limit: 60, period: 1.minute) do |req|
-    req.ip unless req.path.start_with?('/assets', '/vite', '/favicon')
+    req.ip unless req.path.start_with?('/assets', '/vite', '/favicon', '/s3_links/', '/csp-report')
+  end
+
+  # Links to S3 files (S3LinksController): one for each file uploaded, and a few
+  # for each kit opened. Counted with everything else, a folder of short
+  # recordings would use up the minute's requests and take the rest of the page
+  # down with it. This is still a ceiling on how fast anyone can collect them.
+  throttle('s3_links/ip', limit: 300, period: 1.minute) do |req|
+    req.ip if req.path.start_with?('/s3_links/')
+  end
+
+  # Reports from the browser of what it refused (CspReportsController). Sent
+  # without anyone asking, so they don't count against the person; and by anyone,
+  # so there's a limit to how much log they can fill.
+  throttle('csp_reports/ip', limit: 20, period: 1.minute) do |req|
+    req.ip if req.path == '/csp-report'
   end
 
   ### Prevent Brute-Force Login Attacks ###
 
   # Throttle POST requests to /session by IP address
   # Limit: 5 attempts per 20 seconds
-  # POST /jwts checks a password too, so it is throttled as a login. That
-  # route is commented out as of 2026-11-05 (see config/routes.rb), so this
-  # half never matches today; it is left in place for when it returns.
   throttle('logins/ip', limit: 5, period: 20.seconds) do |req|
-    if %w[ /session /jwts ].include?(req.path) && req.post?
+    if req.path == '/session' && req.post?
       req.ip
     end
   end
@@ -37,7 +49,7 @@ class Rack::Attack
   # Throttle POST requests to /session by email param
   # Limit: 5 attempts per 20 seconds per email
   throttle('logins/email', limit: 5, period: 20.seconds) do |req|
-    if %w[ /session /jwts ].include?(req.path) && req.post?
+    if req.path == '/session' && req.post?
       # Normalize email to prevent case bypasses
       req.params.dig('email_address').to_s.downcase.presence
     end

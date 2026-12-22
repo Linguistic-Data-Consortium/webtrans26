@@ -2,6 +2,7 @@
     import { tick, createEventDispatcher, onMount, onDestroy } from 'svelte';
     import { btn, cbtn, dbtn, btn1 } from '../../work/buttons';
     import { create_download_url } from '../../download_helper';
+    import { record_download } from '../../download_record';
     import { create_transcript } from '../download_transcript_helper';
     import { transcript, graph } from '../transcript.svelte';
     import BaseDialog from './BaseDialog.svelte';
@@ -39,6 +40,7 @@
         download_transcript_error = null;
         download_transcript_url = create_download_url(download_transcript_text);
         tick().then( () => download_transcript_link.href = download_transcript_url );
+        record_download({ what: 'transcript', kit_uid: kit_id });
     }
 </script>
 

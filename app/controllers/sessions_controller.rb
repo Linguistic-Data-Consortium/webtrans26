@@ -26,8 +26,9 @@ class SessionsController < ApplicationController
     account = user || User.find_by(email_address: params[:email_address].to_s)
 
     # The address as typed goes in the log for a failure with no account
-    # behind it; never the password.
+    # behind it; never the password, which is what people sometimes type there.
     email = params[:email_address].to_s.strip.downcase.truncate(255)
+    email = "(not an address)" unless email.match?(User::VALID_EMAIL_REGEX)
     if account&.locked?
       audit("sign_in.locked_out", user: account)
       redirect_to new_session_path, alert: FAILED

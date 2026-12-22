@@ -17,7 +17,7 @@ class KitTypesController < ApplicationController
           if lead_annotator?
             KitType.sorted.all.map(&:attributes)
           else
-            { error: 'Permission denied.' }
+            { error: refused('Permission denied.') }
           end
         )
       end
@@ -53,7 +53,7 @@ class KitTypesController < ApplicationController
               features: Feature.where(category: 'kit_type').map(&:attributes)
             }
           else
-            { error: 'Permission denied.' }
+            { error: refused('Permission denied.') }
           end
         )
       end
@@ -66,7 +66,7 @@ class KitTypesController < ApplicationController
       format.json do
         render json: (
           if not lead_annotator?
-            { error: "Only a project manager can create a kit type." }
+            { error: refused("Only a project manager can create a kit type.") }
           else
             kit_type = KitType.new kit_type_params
             kit_type.meta = {}
@@ -100,9 +100,9 @@ class KitTypesController < ApplicationController
          kit_type = KitType.find params[:id]
          render json: (
            if not lead_annotator?
-             { error: "Only a project manager can edit a kit type." }
+             { error: refused("Only a project manager can edit a kit type.") }
            elsif not may_change?(kit_type)
-             { error: SHARED_ERROR }
+             { error: refused(SHARED_ERROR) }
            elsif params[:node_class_id]
              kit_type.node_class_id = params[:node_class_id].to_i
              if kit_type.save
@@ -149,9 +149,9 @@ class KitTypesController < ApplicationController
         render json: (
           kit_type = KitType.find(params[:id])
           if not lead_annotator?
-            { error: "Only a project manager can delete a kit_type." }
+            { error: refused("Only a project manager can delete a kit_type.") }
           elsif not may_change?(kit_type)
-            { error: SHARED_ERROR }
+            { error: refused(SHARED_ERROR) }
           else
             kit_type.destroy
             { deleted: "kit_type: #{kit_type.name} has been deleted." }

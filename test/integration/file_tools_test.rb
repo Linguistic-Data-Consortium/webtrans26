@@ -182,12 +182,12 @@ class FileToolsTest < ActionDispatch::IntegrationTest
     tu = join(task, @bob)
     sign_in_as @bob
 
-    with_s3_sessions do
+    with_project_s3 do
       data = work(tu)
       assert_equal "upload", data["tool"]
       assert_equal false, data["upload_task_set"]
       assert_equal false, data["may_upload"]
-      assert_equal({ "bucket" => S3SessionToggleHelpers::S3_TEST_BUCKET, "project_id" => @alpha.id }, data["s3_project"])
+      assert_equal({ "kit_uid" => data["initt"]["_id"], "project_id" => @alpha.id }, data["s3_project"])
 
       @alpha.update!(s3_upload_task: task)
       data = work(tu)

@@ -1,5 +1,5 @@
 import { add_sad_send } from './helpers';
-import { split_word_sequence, add_asr_sendx, xasr_process } from './services';
+import { xasr_process } from './services';
 import { services_configured } from '../service_config';
 import { local_audio_active } from '../local_audio';
 import { local_asr_available, run_local_asr_for, single_pass_on, asr_model, run_language } from '../local_asr';
@@ -9,7 +9,6 @@ import { rows_to_spans, stretch_label } from './spans';
 import { energy_available, run_energy_segments_for } from './energy_run';
 import { drop_overlapping } from './spans';
 import { transcript } from './transcript.svelte';
-import { activeo } from './shared.svelte';
 import { BATCH_SIZE, bulk_start, bulk_total, bulk_done, bulk_end } from './bulk.svelte';
 import { transcribe_stretch } from './segment_asr_run';
 import { download_tracker } from './segment_asr';
@@ -25,7 +24,7 @@ import { toast } from 'svelte-sonner';
 // panel) rather than in a dialog over it: a refusal, a failure and how a run
 // went are toasts.
 const REFUSALS = {
-    unavailable:     'Speech activity detection and ASR are not configured on this server, so they are unavailable.',
+    unavailable:     'The hosted speech services are not available on this server.',
     local_audio:     "This kit's audio is a file on your computer, and it stays there, so the speech services on the server are unavailable for it. Recognition that runs in this browser still works.",
     no_local_engine: 'This browser cannot run speech recognition on its own — it has no Web Worker or no audio decoding.',
     no_decoder:      "This browser cannot decode audio on its own, so segments can't be found from the sound level here.",
@@ -35,7 +34,7 @@ function refuse(kind){
     toast.info(REFUSALS[kind]);
 }
 
-const RUN_NAMES = { asr4: 'ASR', asr6: 'ASR (Korean)', rev: 'ASR (Rev.ai)', local: 'in-browser ASR', energy: 'sound level' };
+const RUN_NAMES = { local: 'in-browser ASR', energy: 'sound level' };
 
 // ── Preview: a run's results as a span layer, not segments ───────────────
 //
@@ -149,11 +148,11 @@ function run_sad(docids, ldc, source_uid_channels, span = null, { preview = fals
     //     return 'displaying segments...';
     // } );
     ldco = ldc;
-    // Optional feature: an instance with no HLT_ENDPOINT / PROMISE_BUCKET has
-    // nowhere to send the audio. Say so and stop, rather than posting to an
-    // empty URL and failing somewhere the annotator can't interpret.
+    // Optional feature: an instance with no HLT_ENDPOINT has nowhere to send the
+    // audio. Say so and stop, rather than posting to an empty URL and failing
+    // somewhere the annotator can't interpret.
     // A local_audio kit's file never leaves the annotator's computer, and
-    // both services work by sending it to one.
+    // the service works by sending it to one.
     if(local_audio_active()){
         sado.status = 'local_audio';
         return refuse('local_audio');
@@ -254,18 +253,9 @@ function run_asr4(type, docids, ldc, source_uid_channels, span = null, params = 
             return refuse('no_decoder');
         }
     }
-    // A local_audio kit's file never leaves the annotator's computer, and
-    // every *hosted* service works by sending it to one. The local type above
-    // is the exception, which is why this is no longer the last word on ASR
-    // for such a kit.
-    else if(local_audio_active()){
-        asro.status = 'local_audio';
-        return refuse('local_audio');
-    }
-    // Optional feature: an instance with no HLT_ENDPOINT / PROMISE_BUCKET has
-    // nowhere to send the audio. Say so and stop, rather than posting to an
-    // empty URL and failing somewhere the annotator can't interpret.
-    else if(!services_configured()){
+    // The hosted recognisers took their work through an S3 bucket the browser
+    // held credentials for, which it no longer does.
+    else {
         asro.status = 'unavailable';
         return refuse('unavailable');
     }
@@ -413,40 +403,33 @@ function xasr(docids, ldc){
 //   if(asrp) return asrp;
   const type = asro.type;
   const docid = docids[asro.i];
-  const stereo = docid.match(/:A$/);
   if(asrp.has(docid)) return asrp.get(docid);
   asrp.set(docid, Promise.resolve());  // make sure it can't be called twice
   asro.source_uid = asro.source_uid_channels[asro.i];
   if(type == 'energy') return energy_segments_for(docid, docids, ldc);
-  if(type == 'local'){
-    local_run = { start: Date.now(), pct: download_tracker(), ready: null, finished: null, device: null, single_pass: single_pass_on() };
-    asro.local_model = asr_model();
-    asro.local_language = run_language(asro.local_model);
-  }
-  // A stretch asked for is all that's transcribed in the browser (the hosted
-  // services take the whole file and are filtered below); the whole
-  // recording goes as it always has.
+  local_run = { start: Date.now(), pct: download_tracker(), ready: null, finished: null, device: null, single_pass: single_pass_on() };
+  asro.local_model = asr_model();
+  asro.local_language = run_language(asro.local_model);
+  // A stretch asked for is all that's transcribed; the whole recording goes as
+  // it always has.
   const bounded = asro.span && (asro.span.beg > 0 || asro.span.end !== Infinity);
   const local = () => bounded
       ? transcribe_stretch(docid, asro.span, { ldc, docids, source_uid_channels: asro.source_uid_channels, onprogress: local_progress })
       : run_local_asr_for(docid, ldc, { onprogress: local_progress });
-  let p = type == 'local'
-      ? local().then( (segments) => {
-            const r = local_run;
-            if(r?.ready){
-                const t = asro.local_timing ??= { loading: 0, transcribing: 0, device: null, windows: [], passes: 0, merge: 0, adding: null };
-                t.loading += r.ready - r.start;
-                t.transcribing += (r.finished ?? Date.now()) - r.ready;
-                t.device = r.device ?? t.device;
-                t.windows.push(...(r.timing?.windows ?? []));
-                t.merge += r.timing?.merge ?? 0;
-                t.passes += r.timing?.passes ?? 0;
-                t.single_pass = r.single_pass;
-            }
-            return segments;
-        } )
-      : add_asr_sendx(docid, type, ldc);
-  if(type == 'rev') p = p.then(x => split_word_sequence(x, activeo.channel == asro.i, stereo));
+  let p = local().then( (segments) => {
+      const r = local_run;
+      if(r?.ready){
+          const t = asro.local_timing ??= { loading: 0, transcribing: 0, device: null, windows: [], passes: 0, merge: 0, adding: null };
+          t.loading += r.ready - r.start;
+          t.transcribing += (r.finished ?? Date.now()) - r.ready;
+          t.device = r.device ?? t.device;
+          t.windows.push(...(r.timing?.windows ?? []));
+          t.merge += r.timing?.merge ?? 0;
+          t.passes += r.timing?.passes ?? 0;
+          t.single_pass = r.single_pass;
+      }
+      return segments;
+  } );
   const mapf = (x) => x == 'ch_1' ? docids[1] : docid;
   // Before xasr_process, which is what turns these into the rows that get
   // added — so a dropped span never becomes a segment, rather than being
@@ -557,37 +540,6 @@ function xasrrr(i, vvsegs, f){
     }
     add_audio_to_listq(() => xasrrr(j, vvsegs, f));
 }
-
-async function xasr4(type, docid, docids){
-        return;
-        // if(asrp) return;
-        // let a = [];
-        // // asro = {};
-        // asro.segments = [];
-        // asro.items = [];//.results.items;
-        // asrp =     xasr44(                0, d, '_AB.wav', type, (x) => x == 'ch_1' ? docids[1] : docids[0])
-        // .then(x => xasr44(asro.items.length, d, '_CD.wav', type, (x) => x == 'ch_1' ? docids[3] : docids[2]));
-
-        // if(debug) console.log(asro);
-        // if(asro.error) console.error(asro.error);
-        // else           asro.show = true;
-        // // sort_segments();
-        // console.log(vvsegs);
-        // return asrp;
-    }
-
-    async function xasr44(asro_i, x, y, type, mapf){
-        let a = await add_asr_sendx(x.replace(/.wav:[ABCD]/, y), type);
-        for(let i = 0; i < a.length; i++) asro.items.push(a[i]);
-        let check = 0;
-        while(asro_i < asro.items.length){
-            check++;
-            asro_i = xasr2(asro_i, mapf);
-            // console.log(asro_i)
-            if(check > 10000) break;
-        }
-    }
-
 
 export {
     asro,

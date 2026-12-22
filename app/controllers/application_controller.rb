@@ -53,7 +53,7 @@ class ApplicationController < ActionController::Base
     elsif only == :any
       yield
     else
-      { error: 'Permission denied.', status: 403 }
+      { error: refused('Permission denied.'), status: 403 }
     end
   end
   
@@ -210,7 +210,28 @@ class ApplicationController < ActionController::Base
   end
 
   def deny_json(message = "Permission denied.")
-    render json: { error: message }, status: :forbidden
+    render json: { error: refused(message) }, status: :forbidden
+  end
+
+  # Every refusal goes through here, so that each is in the security log: who
+  # asked, for what, and what they were told. Returns the message, to be used in
+  # place of it: flash[:error] = refused("You must be …").
+  #
+  # Not for a request that merely can't be done (a bad name, a missing file), and
+  # only for someone signed in: anyone else is sent to sign in, not refused.
+  def refused(message = "Permission denied.")
+    if current_user
+      details = { method: request.request_method, path: request.path.truncate(200), reason: message.truncate(200) }
+      audit("access.refused", user: current_user, **details) unless refused_lately?(details)
+    end
+    message
+  end
+
+  # Once is enough for someone, or a page of ours, asking the same thing over and
+  # over. Trying many different things is what's worth seeing, and still shows.
+  def refused_lately?(details)
+    SecurityEvent.where(event: "access.refused", user_id: current_user.id, created_at: 10.minutes.ago..)
+                 .any? { |e| e.details == details.stringify_keys }
   end
 
 end

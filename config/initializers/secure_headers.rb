@@ -59,29 +59,28 @@ SecureHeaders::Configuration.default do |config|
   style_sources = %w['self' 'unsafe-inline' https://cdn.tailwindcss.com]
   style_sources << 'http://localhost:3036' if Rails.env.development?
 
-  # Build connect_src based on environment
+  # Where the page may connect to. This is what still stops a script that
+  # shouldn't be running from sending what it can read somewhere else, so it
+  # names places, never "https:" or a whole provider: anyone can have a bucket
+  # at amazonaws.com.
   #
-  # Deliberately broad for now, as is media_src below: kit audio can be a
-  # plain https URL on any host, fetched both as <audio> and for waveform
-  # ranges, and which hosts to allow hasn't been decided.
+  # Everywhere: this site, and the speech model for in-browser ASR, which comes
+  # from Hugging Face. Its files redirect to a CDN under hf.co, and a redirect has
+  # to be allowed too. This is here rather than on the page that uses it because
+  # a Worker goes by the policy sent with its own script (local_asr_worker.js),
+  # which is a static file.
   #
-  # Narrowing either list stops audio loading from any host not on it, so what
-  # is needed first is a decision about where kit audio comes from: S3 only
-  # (then drop https: from both), a known set of hosts (read them from
-  # configuration and list those), or arbitrary URLs (then keep https: and say
-  # so here). 'self', the S3 and Cognito endpoints, and HLT_ENDPOINT's origin
-  # are needed in every case.
-  #
-  # wss: is broader than anything uses now that Action Cable is gone, and can
-  # probably go but for Vite's HMR in development.
-  #
-  # ApplicationSystemTestCase fails any system test whose page logs a CSP
-  # violation, so a narrowed policy that breaks a tested page will show.
-  # Audio from an external host is not covered by the suite; check one by hand.
-  connect_sources = %w['self' wss: https: *.amazonaws.com]
+  # The transcription tool's page alone adds where kits' audio is: the project
+  # bucket and AUDIO_HOSTS. See the AudioSources concern.
+  connect_sources = %w['self' https://huggingface.co/onnx-community/ https://*.hf.co]
+  # Vite's dev server, and its websocket.
   connect_sources += %w[ws: http:] if Rails.env.development?
 
   config.csp = {
+    # Send "https://" with each address. Left out, as secure_headers does by
+    # default, a page served over plain http could use the unencrypted one.
+    preserve_schemes: true,
+
     # Default policy for all content types not explicitly listed
     default_src: %w['self'],
 
@@ -91,20 +90,19 @@ SecureHeaders::Configuration.default do |config|
     # Styles: Allow from same origin + inline styles + Tailwind CDN
     style_src: style_sources,
 
-    # Images: Allow from same origin, data URIs, and AWS S3
-    img_src: %w['self' data: https: *.amazonaws.com],
+    # Images: this site's own, and data: for the two-step setup's QR code. An
+    # image's address can carry data out as well as a request can.
+    img_src: %w['self' data:],
 
-    # AJAX/WebSocket connections: Allow same origin, wss, https, and AWS
-    # In development, also allow ws: and http: for Vite dev server
+    # Requests from scripts: see connect_sources above.
     connect_src: connect_sources,
 
     # Fonts: Allow from same origin and data URIs
     font_src: %w['self' data:],
 
-    # Media (audio/video): Allow from same origin and AWS S3
-    # Fixed: Use https://*.amazonaws.com instead of *.amazonaws.com for proper CSP syntax
-    # Added blob: for Web Audio API and data: for data URIs
-    media_src: %w['self' https: https://*.amazonaws.com blob: data:],
+    # Audio: this site's own, and blob: for a recording or a file from the
+    # user's computer. The transcription tool's page adds more (AudioSources).
+    media_src: %w['self' blob: data:],
 
     # Workers: same origin, plus blob: URLs.
     #
@@ -128,9 +126,8 @@ SecureHeaders::Configuration.default do |config|
     # Form actions: Only allow forms to submit to same origin
     form_action: %w['self'],
 
-    # Report violations to console in development
-    # In production, consider adding report_uri to log violations
-    # report_uri: %w[/csp-violation-report]
+    # Tell the server what was refused, as well as the browser's console.
+    report_uri: %w[/csp-report]
   }
 
   # HTTP Strict Transport Security (HSTS)

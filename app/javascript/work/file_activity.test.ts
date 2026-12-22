@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
     event_messages, reply_problem, make_recorder,
-    clean_folder, upload_path, upload_key, unique_name, zip_name, options_label, LAYOUTS
+    clean_folder, upload_path, unique_name, zip_name, options_label, LAYOUTS
 } from './file_activity';
 
 describe('event_messages', () => {
@@ -88,7 +88,7 @@ describe('make_recorder', () => {
     });
 });
 
-describe('upload keys', () => {
+describe('upload paths', () => {
     it('cleans a folder', () => {
         expect(clean_folder('')).toBe('');
         expect(clean_folder(' /a//b/ ')).toBe('a/b');
@@ -96,12 +96,12 @@ describe('upload keys', () => {
         expect(clean_folder('a/../b')).toBeNull();
         expect(clean_folder('/')).toBeNull();
     });
-    it('puts the file under the project prefix', () => {
-        expect(upload_key(7, 'interviews', 'take1.wav')).toBe('7/interviews/take1.wav');
-        expect(upload_key(7, '', 'C:\\x\\take1.wav')).toBe('7/take1.wav');
+    it('puts the file in the folder', () => {
+        expect(upload_path('interviews', 'take1.wav')).toBe('interviews/take1.wav');
+        expect(upload_path('', 'C:\\x\\take1.wav')).toBe('take1.wav');
         expect(upload_path('a/b', 'f.wav')).toBe('a/b/f.wav');
-        expect(upload_key(7, '..', 'f.wav')).toBeNull();
-        expect(upload_key(7, '', '..')).toBeNull();
+        expect(upload_path('..', 'f.wav')).toBeNull();
+        expect(upload_path('', '..')).toBeNull();
     });
 });
 

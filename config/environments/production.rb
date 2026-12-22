@@ -102,6 +102,4 @@ Rails.application.configure do
     config.hosts = allowed_hosts
     config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
   end
-  config.cognito_identity_pool_id = ENV['COGNITO_POOL_ID']
-  config.cognito_provider_name = ENV['COGNITO_PROVIDER_NAME']
 end

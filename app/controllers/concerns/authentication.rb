@@ -4,10 +4,8 @@ module Authentication
   included do
     before_action :require_authentication
     helper_method :authenticated?
-    # the layout renders it as the s3-available meta tag
-    helper_method :cognito_configured?
-    # and this one as s3-sessions-available
-    helper_method :s3_sessions_configured?
+    # the layout renders it as the project-s3-available meta tag
+    helper_method :project_s3_configured?
   end
 
   class_methods do
@@ -127,61 +125,7 @@ module Authentication
       reset_session # return_to and flash shouldn't outlive the sign-in
     end
 
-    def cognito_init
-      @pool_id ||= Rails.application.credentials.cognito_pool_id
-      @provider_name ||= Rails.application.credentials.cognito_provider_name
-    end
-
-    # Whether this instance can vend S3 credentials at all.
-    #
-    # The browser reaches S3 only through POST /token — aws_helper.js builds its
-    # client from fromCognitoIdentity and has no other route — so without these
-    # three things every s3:// source and the whole bucket browser are dead. The
-    # region matters as much as the credentials: Aws::CognitoIdentity::Client.new
-    # raises MissingRegionError before the pool id is ever used.
-    #
-    # Checked rather than assumed, because the failure was silent. /token used to
-    # return a 500, the client's .catch logged it and resolved to undefined, and
-    # every caller then hit "cannot read properties of undefined" with nothing
-    # pointing at the cause.
-    def cognito_configured?
-      cognito_init
-      @pool_id.present? &&
-        @provider_name.present? &&
-        (ENV["AWS_REGION"].present? || Aws.config[:region].present?)
-    end
-
-    # Whether this instance can vend per-project S3 sessions — POST
-    # /s3_session, aws/s3_project_prefixes.md. Separate from
-    # cognito_configured? on purpose: the two mechanisms are gated
-    # independently, and with neither set the app behaves as it always has.
-    #
-    # The region is checked for the same reason as above: Aws::STS::Client.new
-    # raises MissingRegionError before the role is ever named.
-    def s3_sessions_configured?
-      x = Rails.application.config.x
-      x.s3_bucket.present? &&
-        x.s3_role_arn.present? &&
-        (ENV["AWS_REGION"].present? || Aws.config[:region].present?)
-    end
-
-    # get a cognito token linked to the currently logged in user
-    def get_credentials_from_cognito(user_id)
-      cognito_init
-      puts "\nnew token\n"
-      params = {
-        identity_pool_id: @pool_id,
-        logins: { @provider_name => user_id.to_s },
-        token_duration: 15 * 60 # 15 min validitiy; it's the default, but be explicit
-      }
-      cog = Aws::CognitoIdentity::Client.new
-      tmp = cog.get_open_id_token_for_developer_identity(params).data.to_h
-      tok = {
-        identityId: tmp[:identity_id],
-        logins: { 'cognito-identity.amazonaws.com': tmp[:token] }
-      }
-      region = ENV["AWS_REGION"]
-      { tok:, region: }
-    end
-
+    # Whether per-project S3 is on (ProjectS3). Without it no s3:// source can be
+    # played here, and nothing can be uploaded.
+    def project_s3_configured? = ProjectS3.configured?
 end

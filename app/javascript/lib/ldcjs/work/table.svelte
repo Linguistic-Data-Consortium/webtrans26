@@ -8,6 +8,8 @@
     export let height = "400";
     export let column_border = false;
     export let download = false;
+    // Called when a file has been made of the table.
+    export let ondownload = null;
     export function get_selected_key(){
         return selected;
     }
@@ -178,6 +180,7 @@
         tsv = create_download_tsv(rows, columns, include_headers, include_full, matched, format);
         url = create_download_url(tsv, format);
         link.href = url;
+        ondownload?.();
     }
     // The download panel is a plain <details>: the summary is the toggle, and
     // everything below it is the "dialog". Closing means clearing details.open —

@@ -1,0 +1,48 @@
+# Known vulnerabilities in what the app is built from, and in its own code.
+#
+# Apart from CI so that its result can be seen on its own, and one job for each
+# scan so that one failing doesn't hide the others. Weekly as well as on every
+# push: advisories are published about versions already in use, so a scan can
+# start failing with nothing here having changed. That is the point of it.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [ master ]
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - name: Scan the Rails code for common vulnerabilities
+        run: bin/brakeman --no-pager --exit-on-warn --exit-on-error
+
+  gems:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      # --update: without it a scan can pass against an old list of advisories.
+      - name: Scan the gems for published advisories
+        run: bin/bundler-audit check --update
+
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+      - name: Scan the JavaScript packages for published advisories
+        run: bun audit

@@ -72,51 +72,37 @@ class S3SessionPolicyTest < ActiveSupport::TestCase
 
   # ── the document ───────────────────────────────────────────────────────────
 
-  test "read on every project, write on the writable subset, list by prefix" do
-    @alpha.update!(s3_upload_task: tasks(:alpha_task_one))
-    a = @alpha.id
-    lo, hi = [ @alpha.id, @beta.id ].sort
-    doc = S3SessionPolicy.new(@alice, bucket: "BUCKET").to_h
-
+  test "to read: one project's files, and nothing else" do
     assert_equal(
       { Version: "2012-10-17", Statement: [
-        { Sid: "Read", Effect: "Allow", Action: [ "s3:GetObject" ],
-          Resource: [ "arn:aws:s3:::BUCKET/#{lo}/*", "arn:aws:s3:::BUCKET/#{hi}/*" ] },
-        { Sid: "Write", Effect: "Allow", Action: [ "s3:PutObject" ],
-          Resource: [ "arn:aws:s3:::BUCKET/#{a}/*" ] },
-        { Sid: "List", Effect: "Allow", Action: [ "s3:ListBucket" ],
-          Resource: "arn:aws:s3:::BUCKET",
-          Condition: { StringLike: { "s3:prefix" => [ "#{lo}/*", "#{hi}/*" ] } } }
+        { Sid: "Read", Effect: "Allow", Action: [ "s3:GetObject" ], Resource: "arn:aws:s3:::BUCKET/7/*" }
       ] },
-      doc
+      S3SessionPolicy.new(7, :read, bucket: "BUCKET").to_h
     )
   end
 
-  test "with nothing writable there is no write statement, rather than an empty one" do
-    sids = S3SessionPolicy.new(@alice, bucket: "BUCKET").to_h[:Statement].map { |s| s[:Sid] }
-
-    assert_equal %w[Read List], sids
+  test "to write: one project's files, and a listing of its prefix" do
+    assert_equal(
+      { Version: "2012-10-17", Statement: [
+        { Sid: "Write", Effect: "Allow", Action: [ "s3:PutObject" ], Resource: "arn:aws:s3:::BUCKET/7/*" },
+        { Sid: "List", Effect: "Allow", Action: [ "s3:ListBucket" ], Resource: "arn:aws:s3:::BUCKET",
+          Condition: { StringLike: { "s3:prefix" => [ "7/*" ] } } }
+      ] },
+      S3SessionPolicy.new(7, :write, bucket: "BUCKET").to_h
+    )
   end
 
-  test "nothing grants delete" do
-    @alpha.update!(s3_upload_task: tasks(:alpha_task_one))
-    actions = S3SessionPolicy.new(@alice, bucket: "BUCKET").to_h[:Statement].flat_map { |s| s[:Action] }
-
-    assert_equal %w[s3:GetObject s3:PutObject s3:ListBucket], actions
+  test "there is no other kind of access" do
+    assert_raises(ArgumentError) { S3SessionPolicy.new(7, :delete, bucket: "BUCKET") }
   end
 
-  test "a user in no project has an empty policy" do
-    assert S3SessionPolicy.new(@charlie, bucket: "BUCKET").empty?
-  end
-
-  test "ids are cast before they reach an ARN" do
-    user = Struct.new(:s3_read_project_ids, :s3_write_project_ids).new([ "3/../*" ], [])
-
-    assert_raises(ArgumentError) { S3SessionPolicy.new(user, bucket: "BUCKET") }
+  test "the id is cast before it reaches an ARN" do
+    assert_raises(ArgumentError) { S3SessionPolicy.new("3/../*", :read, bucket: "BUCKET") }
+    assert_raises(TypeError) { S3SessionPolicy.new(nil, :read, bucket: "BUCKET") }
   end
 
   test "to_json is the document" do
-    policy = S3SessionPolicy.new(@bob, bucket: "BUCKET")
+    policy = S3SessionPolicy.new(7, :read, bucket: "BUCKET")
 
     assert_equal JSON.parse(policy.to_h.to_json), JSON.parse(policy.to_json)
   end

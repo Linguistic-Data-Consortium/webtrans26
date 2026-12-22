@@ -85,8 +85,8 @@ kept it. So each deployment generates its own.
 
 Add anything else the app can use to the same file, with the same command —
 `bin/rails credentials:edit` — in the shape
-[Configuration](CONFIGURATION.md) describes: `smtp` and `cognito_pool_id`.
-Both are optional and both are off when absent.
+[Configuration](CONFIGURATION.md) describes. The only one is `smtp`, which is
+optional and off when absent.
 
 ### Or skip credentials entirely
 
@@ -114,11 +114,10 @@ file or directory` and passes an empty value through, which works but looks
 like a failure every deploy.
 
 With no credentials file, every credential reads as `nil` rather than raising,
-so the app boots and runs. What you give up is anywhere to put the *other*
-secrets — SMTP and Cognito, both of which are off by default and report
-themselves unavailable rather than failing.
+so the app boots and runs. What you give up is anywhere to put the SMTP
+settings, and email is off by default.
 
-Use `credentials:edit` if you expect to need either, which is why it is the one
+Use `credentials:edit` if you expect to need it, which is why it is the one
 above.
 
 ## Choosing a `config/deploy.yml`
@@ -459,20 +458,16 @@ annotator's own browser, is on by default, and needs nothing configured. The
 hosted engines — the ones `HLT_ENDPOINT` points at — are not offered in this
 app at all.
 
-The two worth knowing about before a first deploy:
+The ones worth knowing about before a first deploy:
 
-- **`APP_HOST`** — the hostname used in links in activation and password-reset
+- **`APP_HOST`** — the hostname used in links in invitation and password-reset
   email. Wrong or unset, those links point somewhere useless.
-- **`AWS_REGION`** — required for `s3://` kit sources,
-  because the browser gets S3 credentials from Cognito via `POST /token` and the
-  AWS SDK refuses to build a client without a region. Until it is set, those
-  features report themselves unavailable rather than failing.
-
-Cognito itself is configured in Rails credentials (`cognito_pool_id`,
-`cognito_provider_name`), via `bin/rails credentials:edit` — **not** through the
-`COGNITO_POOL_ID` / `COGNITO_PROVIDER_NAME` environment variables that appear in
-`config/environments/*.rb`. Those assign to a config entry nothing reads; they
-are vestigial and setting them has no effect.
+- **`AWS_REGION`, `S3_BUCKET` and `S3_ROLE_ARN`** — required together for `s3://`
+  kit sources and for uploads. Until they are set, those report themselves
+  unavailable rather than failing. `aws/s3_project_role.md` is the checklist for
+  the AWS side.
+- **`AUDIO_HOSTS`** — any other sites kits' audio comes from. The browser refuses
+  audio from a site that isn't listed.
 
 ## The first deploy
 

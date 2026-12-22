@@ -37,6 +37,10 @@ module Webtrans26
     # config.eager_load_paths << Rails.root.join("extras")
     config.active_record.default_column_serializer = YAML
 
+    # Nothing here makes image variants, so there's no image_processing gem, and
+    # Active Storage needn't warn at every boot that it's missing.
+    config.active_storage.variant_processor = :disabled
+
     # Enable Rack::Attack middleware for rate limiting
     config.middleware.use Rack::Attack
 
@@ -70,36 +74,26 @@ module Webtrans26
     # front end suppresses the training guide popup so the scripted runs aren't
     # blocked by it (see app/javascript/lib/transcription_guide.svelte).
     config.x.transcription_repl = ENV["TRANSCRIPTION_REPL"] == "1"
-    # The speech-activity-detection / ASR promise service, and the S3 bucket it
-    # exchanges work through. Both used to be string literals repeated across
-    # the client, which meant a deployment outside LDC had no way to point them
-    # anywhere else. The client reads these from meta tags in the layout; see
-    # app/javascript/lib/ldcjs/service_config.js.
-    #
-    # These default to empty rather than to LDC's own service:
-    # this app is the public release, and an unconfigured instance must not
-    # send a stranger's audio to a host they have never heard of. Speech
-    # activity detection and ASR are simply unavailable until both are set.
-    config.x.hlt_endpoint  = ENV.fetch("HLT_ENDPOINT", "")
-    config.x.promise_bucket = ENV.fetch("PROMISE_BUCKET", "")
+    # The hosted speech activity detection service. Empty rather than LDC's own:
+    # this app is the public release, and an unconfigured instance must not send
+    # a stranger's audio to a host they have never heard of.
+    config.x.hlt_endpoint = ENV.fetch("HLT_ENDPOINT", "")
 
     # The annotation guidelines document, opened by `h` then `5` in the tool.
     # Unset means this instance has none, and the dialog says so rather than
     # opening a blank window. See lib/ldcjs/service_config.js.
     config.x.guidelines_url = ENV.fetch("GUIDELINES_URL", "")
 
-    # Whether the browser can reach S3. Set per-request rather than here,
-    # because it depends on credentials and on AWS_REGION — see
-    # ApplicationController#cognito_configured? and the s3-available meta tag.
+    # Sites besides the project bucket that kits' audio may come from, for kits
+    # whose source is an http(s) address. The browser refuses any other
+    # (AudioSources).
+    config.x.audio_hosts = ENV.fetch("AUDIO_HOSTS", "").split(",").map(&:strip).reject(&:empty?)
 
     # Per-project S3 access (aws/s3_project_prefixes.md): one bucket, and one
     # role the server assumes on a user's behalf with a session policy narrowed
-    # to the projects they belong to. Both empty means the mechanism is off and
-    # nothing about this instance changes; the gate is
-    # Authentication#s3_sessions_configured?, which also wants a region.
-    #
-    # Independent of the Cognito path above. An instance can have either, both
-    # or neither.
+    # to one project. Both empty means the mechanism is off, and this instance
+    # can't play s3:// sources; the gate is ProjectS3.configured?, which also
+    # wants a region.
     config.x.s3_bucket   = ENV.fetch("S3_BUCKET", "")
     config.x.s3_role_arn = ENV.fetch("S3_ROLE_ARN", "")
 

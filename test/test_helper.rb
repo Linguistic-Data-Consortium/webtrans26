@@ -70,6 +70,17 @@ module MailToggleHelpers
     Rails.application.config.x.mail_enabled = original
   end
 
+  # Mail is on, but every attempt to send some fails.
+  def failing_mail_server
+    down = Class.new { def initialize(*) = nil; def deliver!(*) = raise(Net::OpenTimeout, "execution expired") }
+    ActionMailer::Base.add_delivery_method :down, down
+    original = ActionMailer::Base.delivery_method
+    ActionMailer::Base.delivery_method = :down
+    with_mail_enabled { yield }
+  ensure
+    ActionMailer::Base.delivery_method = original
+  end
+
   # MFA_ENABLED for the block (User::Mfa); off by default, as in the app.
   def with_mfa_enabled
     original = Rails.application.config.x.mfa_enabled
@@ -86,30 +97,32 @@ module MailToggleHelpers
   end
 end
 
-# Turns the per-project S3 path (POST /s3_session) on for the block: a bucket,
-# a role and a region, which is what Authentication#s3_sessions_configured?
-# asks for. Nothing reaches AWS — STS is stubbed through Aws.config, and
-# `assume_role` may be a Proc to capture what was asked for.
-module S3SessionToggleHelpers
+# Turns per-project S3 on for the block: a bucket, a role and a region, which is
+# what ProjectS3.configured? asks for. Nothing reaches AWS — STS and S3 are
+# stubbed through Aws.config. `assume_role` may be a Proc to capture what was
+# asked for, and `s3` holds stubs for the S3 calls the test expects.
+module ProjectS3Helpers
   S3_TEST_BUCKET = "test-project-data"
   S3_TEST_ROLE = "arn:aws:iam::000000000000:role/test-project-data"
 
-  def with_s3_sessions(assume_role: nil)
+  def with_project_s3(assume_role: nil, s3: {})
     x = Rails.application.config.x
-    saved = [ x.s3_bucket, x.s3_role_arn, ENV["AWS_REGION"], Aws.config[:sts] ]
+    saved = [ x.s3_bucket, x.s3_role_arn, ENV["AWS_REGION"], Aws.config[:sts], Aws.config[:s3] ]
     x.s3_bucket = S3_TEST_BUCKET
     x.s3_role_arn = S3_TEST_ROLE
     ENV["AWS_REGION"] = "us-east-1"
-    Aws.config[:sts] = { stub_responses: { assume_role: assume_role || S3SessionToggleHelpers.stub_credentials } }
+    Aws.config[:sts] = { stub_responses: { assume_role: assume_role || ProjectS3Helpers.stub_credentials } }
+    Aws.config[:s3] = { stub_responses: s3 }
     yield
   ensure
-    x.s3_bucket, x.s3_role_arn, region, sts = saved
+    x.s3_bucket, x.s3_role_arn, region, sts, s3_config = saved
     region.nil? ? ENV.delete("AWS_REGION") : ENV["AWS_REGION"] = region
     sts.nil? ? Aws.config.delete(:sts) : Aws.config[:sts] = sts
+    s3_config.nil? ? Aws.config.delete(:s3) : Aws.config[:s3] = s3_config
   end
 
   def self.stub_credentials
-    { credentials: { access_key_id: "ASIATEST", secret_access_key: "secret", session_token: "token",
+    { credentials: { access_key_id: "ASIATEST", secret_access_key: "the-secret-key", session_token: "token",
                      expiration: Time.utc(2030, 1, 1) } }
   end
 end
@@ -117,5 +130,5 @@ end
 class ActionDispatch::IntegrationTest
   include SignInHelpers
   include MailToggleHelpers
-  include S3SessionToggleHelpers
+  include ProjectS3Helpers
 end

@@ -202,22 +202,14 @@ Rails.application.routes.draw do
        constraints: { id: /\d+/, token: /[A-Za-z0-9_\-]+/ }
   resources :features, except: [ :new, :edit ]
 
-  post '/token', to: 'cognito_token#get_credentials'
-  # Per-project S3 credentials, the parallel path to /token — see
-  # aws/s3_project_prefixes.md. Off unless S3_BUCKET and S3_ROLE_ARN are set.
-  post '/s3_session', to: 's3_sessions#create'
+  # Links to one file each in a project's S3 area — aws/s3_project_prefixes.md.
+  # Off unless S3_BUCKET and S3_ROLE_ARN are set.
+  post '/s3_links/audio',  to: 's3_links#audio'
+  post '/s3_links/upload', to: 's3_links#upload'
     
   resources :actions, only: [ :create ]
+  resources :downloads, only: [ :create ]
+  post '/csp-report', to: 'csp_reports#create'
   resources :xamespaces, except: [ :new, :edit ]
-
-  # Disabled 2026-11-05, not deleted — `JwtsController` and its nine tests stay
-  # for when this is picked up again. It mints bearer tokens for API clients
-  # that don't exist yet: `POST /jwts` checked an email and password without
-  # authentication, and `GET /jwts` handed back Cognito credentials. Nothing in
-  # this app's own interface calls either, and without a `jwt_secret` in
-  # credentials `JWT.encode` was raising, so the route answered 500 to a
-  # correct password. Uncomment to bring it back; the rack-attack throttle on
-  # /jwts is still in place and waiting for it.
-  # resources :jwts, only: [ :create, :index ]
 
 end

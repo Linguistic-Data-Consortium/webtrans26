@@ -101,7 +101,7 @@ module SessionsHelper
 
   def admin_user
     unless admin?
-      flash[:error] = "You must be a sysadmin to access this page."
+      flash[:error] = refused("You must be a sysadmin to access this page.")
       redirect_to(root_path)
     end
   end
@@ -112,7 +112,7 @@ module SessionsHelper
 
   def portal_manager_user
     unless portal_manager?
-      flash[:error] = "You must be a Portal Manager to access this page."
+      flash[:error] = refused("You must be a Portal Manager to access this page.")
       redirect_to(root_path)
     end
   end
@@ -126,7 +126,7 @@ module SessionsHelper
 
   def project_manager_user
     unless project_manager?
-      flash[:error] = "You must be a Project Manager to access this page."
+      flash[:error] = refused("You must be a Project Manager to access this page.")
       redirect_to(root_path)
     end
   end
@@ -164,7 +164,7 @@ module SessionsHelper
 
   def project_owner_user
     unless project_owner?
-      flash[:error] = "You must be a Project Owner."
+      flash[:error] = refused("You must be a Project Owner.")
       redirect_to root_path
     end
   end
@@ -176,7 +176,7 @@ module SessionsHelper
 
   def project_admin_user
     unless project_admin?
-      flash[:error] = "You must be a Project Admin."
+      flash[:error] = refused("You must be a Project Admin.")
       redirect_to root_path
     end
   end

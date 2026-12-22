@@ -161,7 +161,7 @@ class InvitesController < ApplicationController
               end
             else
               found_error = true
-              found << "you're not an admin for the project"
+              found << refused("you're not an admin for the project")
             end
           end
         end

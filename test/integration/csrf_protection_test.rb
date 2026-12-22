@@ -44,8 +44,8 @@ class CsrfProtectionTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_content
   end
 
-  test "asking for Cognito credentials needs the token" do
-    post "/token", as: :json
+  test "asking for a link to S3 needs the token" do
+    post "/s3_links/audio", as: :json
     assert_response :unprocessable_content
   end
 end

@@ -8,7 +8,7 @@ class ProjectUsersController < ApplicationController
         @project = Project.find params[:project_id]
         user = User.find_by id: params[:user_id]
         if !project_admin? # uses @project
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         elsif user.nil?
           # No user_id in the request (or an unknown one): report it as a normal
           # JSON error rather than raising RecordNotFound and returning a 404
@@ -33,7 +33,7 @@ class ProjectUsersController < ApplicationController
           @project.delete_user pu.user
           render json: { ok: "#{pu.user_name} has been removed from #{@project.name}" }
         else
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         end
       end
     end
@@ -56,7 +56,7 @@ class ProjectUsersController < ApplicationController
           end
           render json: { ok: response.join(',') }
         else
-          render json: { error: 'permission denied' }
+          render json: { error: refused('permission denied') }
         end
       end
     end

@@ -49,7 +49,7 @@ What's there:
 - `test/models/` — User, Project, Task, ProjectUser, TaskUser, Kit, KitType, Workflow, Tree,
   Annotation, Source, ClassDef, NodeClass, plus a fixtures smoke test.
 - `test/controllers/` — Sessions, Users, Passwords, AccountActivations, Projects, Tasks,
-  ProjectUsers, TaskUsers, KitTypes, Kits, Actions, JWTs, Invites, Workflows, the
+  ProjectUsers, TaskUsers, KitTypes, Kits, Actions, Invites, Workflows, the
   `users#show` JSON dashboard payload.
 - `test/integration/project_workflow_test.rb` — end-to-end create-project → task → assign → start work → complete (server-side; bypasses the Svelte UI).
 - `test/mailers/` — UserMailer, PasswordsMailer.
@@ -87,6 +87,7 @@ These tests:
 - `test/system/password_reset_test.rb` — request → email → set new password → sign in
 - `test/system/dashboard_test.rb` — Work tab, tab navigation, Start Now link wiring
 - `test/system/dashboard_crud_test.rb` — every Projects/Tasks/Kits/Members/KitTypes/Features/Workflows/Groups/Invites/Permissions operation a user can do via the UI
+- `test/system/project_s3_test.rb` — a file uploaded to, and a kit's audio played from, a project's S3 area, against a stand-in for S3 (`test/fake_s3.rb`)
 
 **Known flake:** parallel system tests occasionally surface a `Net::ReadTimeout`. Re-run the
 suite. To run serially, set `PARALLEL_WORKERS=1`.

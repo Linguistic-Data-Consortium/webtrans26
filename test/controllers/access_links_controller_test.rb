@@ -479,16 +479,37 @@ class AccessLinksControllerTest < ActionDispatch::IntegrationTest
   test "with mail on, the link can be emailed from here as well as copied" do
     with_mail_enabled do
       sign_in_as @pat
-      assert_enqueued_emails 1 do
-        post access_links_url, params: { email_address: "invitee@example.com", name: "invitee", send_email: true }, as: :json
+      # Not through the job queue, which would keep the link in its database.
+      assert_no_enqueued_jobs do
+        assert_emails 1 do
+          post access_links_url, params: { email_address: "invitee@example.com", name: "invitee", send_email: true }, as: :json
+        end
       end
       body = JSON.parse(@response.body)
       assert body["emailed"]
+      assert_not body["email_failed"]
       assert body["url"].present?, "still shown, in case the email doesn't arrive"
+      assert_includes ActionMailer::Base.deliveries.last.body.encoded, body["url"]
 
-      assert_no_enqueued_emails do
+      assert_no_emails do
         post access_links_url, params: { email_address: "other@example.com", name: "other", send_email: false }, as: :json
       end
+      assert_not JSON.parse(@response.body)["email_failed"], "nothing was asked for, so nothing failed"
+    end
+  end
+
+  test "when the email can't be sent, the inviter is told, and still gets the link" do
+    failing_mail_server do
+      sign_in_as @pat
+      post access_links_url, params: { email_address: "invitee@example.com", name: "invitee", send_email: true }, as: :json
+
+      assert_response :success
+      body = JSON.parse(@response.body)
+      assert_equal [ false, true ], body.values_at("emailed", "email_failed")
+      assert_match(/link created/, body["ok"])
+      invitee = User.find_by(email_address: "invitee@example.com")
+      assert invitee.authenticated?(:access, body["url"].split("#").last), "the link shown is a working one"
+      assert_equal false, SecurityEvent.where(event: "access_link.created").last.details["emailed"]
     end
   end
 

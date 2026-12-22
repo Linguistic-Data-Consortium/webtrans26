@@ -100,7 +100,7 @@ class ProjectsController < ApplicationController
               members: project_users
             }
           else
-            { error: 'Permission denied.' }
+            { error: refused('Permission denied.') }
           end
         )
       end
@@ -129,7 +129,7 @@ class ProjectsController < ApplicationController
         @project = Project.find(params[:id])
         render json: (
           if not project_owner? # uses @project
-            { error: "Only the project owner or an administrator can edit the project." }
+            { error: refused("Only the project owner or an administrator can edit the project.") }
           elsif @project.update project_params
             if @project.saved_change_to_download_task_id?
               audit("download_task.changed", actor: current_user, project: @project.name,
@@ -192,7 +192,7 @@ class ProjectsController < ApplicationController
   end
 
   def project_manager_json
-    render json: { error: "Permission denied." }, status: :forbidden unless project_manager?
+    render json: { error: refused("Permission denied.") }, status: :forbidden unless project_manager?
   end
 
   #pl_user -> project level user

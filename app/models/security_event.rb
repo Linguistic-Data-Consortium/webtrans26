@@ -56,7 +56,11 @@ class SecurityEvent < ApplicationRecord
     "project_role.changed"       => "Project owner or admin flag changed",
     "task_role.changed"          => "Task admin flag changed",
     "download_task.changed"      => "A project's download task was set or cleared (its members may download)",
-    "api_token.issued"           => "Issued an API token (/jwts)"
+    "access.refused"             => "Asked for something they may not see or do",
+    "kit.viewed"                 => "Read a kit that isn't their own",
+    "transcripts.read"           => "Read all of a task's finished transcripts, to download or to compare on screen",
+    "file.downloaded"            => "Downloaded a transcript from the editor, or a table from the dashboard",
+    "file.upload_link"           => "Was given a link to upload a file to a project"
   }.freeze
 
   validates :event, inclusion: { in: EVENTS.keys }

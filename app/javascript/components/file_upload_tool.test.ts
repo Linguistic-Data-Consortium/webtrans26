@@ -8,8 +8,11 @@ import { make_recorder } from "../work/file_activity";
 // afterwards does not discard it, and that one run uploads both. The capture
 // is mocked at lib/ldcjs/audio, which has its own tests -- but the recorder
 // component itself is the real one, so this covers the handover too.
-const put_object = vi.fn(async () => {});
-const head_object = vi.fn(async () => { throw { name: "NotFound" }; });
+const put_file = vi.fn(async (_url: string, _file: File) => {});
+const upload_link = vi.fn(async (_kit: string, folder: string, { name }: File) => {
+  const path = folder ? `${folder}/${name}` : name;
+  return { url: `put:${path}`, path, key: `7/${path}`, exists: "no" };
+});
 
 let stamp = "20261216T120000";
 
@@ -19,10 +22,10 @@ const graph = {
   worklet: { port: { onmessage: null as null | ((e: { data: unknown }) => void), postMessage: vi.fn() } },
 };
 
-vi.mock("../lib/ldcjs/service_config", () => ({ s3_session_available: () => true }));
-vi.mock("../lib/ldcjs/s3_session", () => ({
-  put_object: (...a: unknown[]) => put_object(...(a as [])),
-  head_object: (...a: unknown[]) => head_object(...(a as [])),
+vi.mock("../lib/ldcjs/service_config", () => ({ project_s3_available: () => true }));
+vi.mock("../lib/ldcjs/s3_links", () => ({
+  put_file: (url: string, file: File) => put_file(url, file),
+  upload_link: (kit: string, folder: string, file: File) => upload_link(kit, folder, file),
 }));
 vi.mock("../lib/ldcjs/audio/main.js", () => ({
   getUserMedia: vi.fn(async () => ({ getTracks: () => [ { stop: vi.fn() } ] })),
@@ -36,8 +39,8 @@ vi.mock("../lib/ldcjs/audio/wave_riff.js", () => ({ WaveRiff: class { constructo
 import FileUploadTool from "./file_upload_tool.svelte";
 
 const data = {
-  project_name: "P", task_name: "T", may_upload: true, upload_task_set: true,
-  s3_project: { project_id: 7, bucket: "b" },
+  project_name: "P", task_name: "T", may_upload: true, upload_task_set: true, upload_types: [ "wav", "json" ],
+  s3_project: { project_id: 7, kit_uid: "k" },
 };
 
 function mount_tool(overrides = {}) {
@@ -76,7 +79,7 @@ async function choose(...files: File[]) {
 const names = () =>
   Array.from(document.querySelectorAll("[data-testid='upload-takes'] span")).map( (e) => e.textContent );
 const upload_button = () => screen.getByTestId("upload-start") as HTMLButtonElement;
-const keys = () => put_object.mock.calls.map( (c) => (c as unknown as unknown[])[1] );
+const written = () => put_file.mock.calls.map( ([ url ]) => url );
 
 describe("file_upload_tool.svelte — recording into the upload queue", () => {
   beforeEach(() => {
@@ -106,6 +109,12 @@ describe("file_upload_tool.svelte — recording into the upload queue", () => {
     expect(container.querySelector("[data-testid='upload-record']")).toBeNull();
   });
 
+  test("the picker offers the types that can be uploaded", async () => {
+    mount_tool();
+    await tick();
+    expect((screen.getByTestId("upload-files") as HTMLInputElement).accept).toBe(".wav,.json");
+  });
+
   test("a take joins the queue and enables Upload", async () => {
     mount_tool();
     await tick();
@@ -131,7 +140,7 @@ describe("file_upload_tool.svelte — recording into the upload queue", () => {
     upload_button().click();
     await flush();
 
-    expect(keys()).toEqual([ "7/interviews/2026/20261216T120000.wav", "7/interviews/2026/interview.wav" ]);
+    expect(written()).toEqual([ "put:interviews/2026/20261216T120000.wav", "put:interviews/2026/interview.wav" ]);
     expect(names()).toEqual([]);   // the queue is emptied by a successful run
   });
 
@@ -143,7 +152,7 @@ describe("file_upload_tool.svelte — recording into the upload queue", () => {
 
     upload_button().click();
     await flush();
-    expect(keys()).toEqual([ "7/20261216T120000.wav", "7/20261216T120000-2.wav" ]);
+    expect(written()).toEqual([ "put:20261216T120000.wav", "put:20261216T120000-2.wav" ]);
   });
 
   // The upload loop walks a snapshot of the queue, not the live derived value.
@@ -153,7 +162,7 @@ describe("file_upload_tool.svelte — recording into the upload queue", () => {
   // other test here does.
   test("a take recorded during an upload joins the next run, not this one", async () => {
     let release: () => void = () => {};
-    put_object.mockImplementationOnce(() => new Promise<void>( (r) => { release = () => r(); } ));
+    put_file.mockImplementationOnce(() => new Promise<void>( (r) => { release = () => r(); } ));
 
     mount_tool();
     await choose(new File([ "a" ], "interview.wav", { type: "audio/wav" }));
@@ -166,13 +175,35 @@ describe("file_upload_tool.svelte — recording into the upload queue", () => {
     await flush();
 
     // Only the chosen file went, and no row was written past the end.
-    expect(keys()).toEqual([ "7/interview.wav" ]);
+    expect(written()).toEqual([ "put:interview.wav" ]);
     expect(names()).toEqual([ "20261216T130000.wav" ]);
     expect(upload_button().disabled).toBe(false);
 
     upload_button().click();
     await flush();
-    expect(keys()).toEqual([ "7/interview.wav", "7/20261216T130000.wav" ]);
+    expect(written()).toEqual([ "put:interview.wav", "put:20261216T130000.wav" ]);
+  });
+
+  test("what's recorded is what the server said, and what happened", async () => {
+    const recorder = make_recorder({ kit_uid: "k", task_user_id: 1, last_iid: 0, post: async () => ({}) });
+    const record = vi.spyOn(recorder, "record");
+    mount_tool({ recorder });
+    upload_link.mockImplementationOnce(async () => ({ url: "put:x", path: "a.wav", key: "7/a.wav", exists: "yes" }));
+    await choose(new File([ "abc" ], "a.wav", { type: "audio/wav" }));
+    upload_button().click();
+    await flush();
+    expect(upload_link).toHaveBeenCalledWith("k", "", expect.objectContaining({ name: "a.wav", size: 3 }));
+    expect(record.mock.calls[0]).toMatchObject([ "upload",
+      { File: "a.wav", Key: "7/a.wav", Bytes: 3, Replaced: "yes", Result: "uploaded" } ]);
+
+    upload_link.mockImplementationOnce(async () => { throw new Error("You may not upload to this project."); });
+    await choose(new File([ "abc" ], "b.wav"));
+    upload_button().click();
+    await flush();
+    expect(put_file).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[1]).toMatchObject([ "upload",
+      { File: "b.wav", Result: "failed: You may not upload to this project." } ]);
+    expect(screen.getByText(/failed: You may not upload/)).toBeTruthy();
   });
 
   test("a take can be removed before uploading", async () => {

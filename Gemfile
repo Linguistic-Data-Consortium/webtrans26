@@ -79,6 +79,10 @@ end
 # it installed ("^5.2.6"), and then the app refuses to boot ("vite-plugin-ruby@^5.2.6
 # might not be compatible with vite_ruby-3.9.2"). Put it back after updating;
 # any 5.x still installs.
+#
+# vite_ruby 3.9 also holds rack-proxy below 1.0.3, which bundler-audit reports
+# (GHSA-42qh-8mx8-7wqm). It passes requests on to Vite's dev server, and is only
+# loaded in development and test.
 gem "vite_rails", "= 3.0.20"
 gem "vite_ruby",  "= 3.9.2"
 gem 'haml', '5.1.2'
@@ -86,16 +90,12 @@ gem 'jquery-rails-cdn', '1.1.2'
 gem 'paper_trail'#, '12.2.0'
 gem "aws-sdk-rails", '~> 3'
 gem "aws-sdk-s3", '~> 1'
-gem "aws-sdk-cognitoidentity", "~> 1.31"
 # Markdown renderer for the in-app documentation viewer (same `.md` files
 # are also browsable directly on GitHub).
 gem "redcarpet"
 gem 'sequel'
 gem 'pg', '1.5.9'
 gem "recaptcha"
-gem 'mini_magick'
-gem 'image_processing', '~> 1.2'
-gem 'jwt'
 gem 'csv'
 
 gem "rotp", "~> 6.4"

@@ -48,6 +48,6 @@ class TaskDocidsController < ApplicationController
   # Same rule as the Kits tab: a task's admin may change its list.
   def task_admin
     @task = Task.find(params[:task_id])
-    render json: { error: "You must be a task admin to do that." } unless task_admin?
+    render json: { error: refused("You must be a task admin to do that.") } unless task_admin?
   end
 end

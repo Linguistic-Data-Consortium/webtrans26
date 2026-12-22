@@ -36,7 +36,4 @@ Rails.application.configure do
 
   config.action_view.annotate_rendered_view_with_filenames = true
   config.action_controller.raise_on_missing_callback_actions = true
-
-  config.cognito_identity_pool_id = ENV["COGNITO_POOL_ID"]
-  config.cognito_provider_name = ENV["COGNITO_PROVIDER_NAME"]
 end

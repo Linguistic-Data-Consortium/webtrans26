@@ -1,5 +1,9 @@
 # Audit all gems listed in the Gemfile for known security problems by running bin/bundler-audit.
-# CVEs that are not relevant to the application can be enumerated on the ignore list below.
+#
+# Advisories that don't apply here, each with why. Take an entry out when its
+# reason stops being true.
 
 ignore:
-  - CVE-THAT-DOES-NOT-APPLY
+  # rack-proxy: held back by vite_ruby 3.9 (see the Gemfile). It passes requests on
+  # to Vite's dev server, and is only loaded in development and test.
+  - GHSA-42qh-8mx8-7wqm

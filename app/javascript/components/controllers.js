@@ -73,7 +73,8 @@ function get_project(){}
 function delete_project(){}
 function create_project(){}
 const get_kits_for_task = (x) => getp(`/kits/task/${x}`);
-const get_kits_for_task_all = (x) => getp(`/kits/all?task_id=${x}`);
+// why: 'download', or left out for showing them on screen. For the security log.
+const get_kits_for_task_all = (x, why) => getp(`/kits/all?task_id=${x}${why ? `&for=${why}` : ''}`);
 const reassign_kits_for_task = (x, y, z) => patchp(`/projects/${x}/tasks/${y}/reassign_many_kits`, z);
 const show_kit = (x) => getp(`/kits/${x}/show`);
 const create_kits_from_kits_tab = (x) => postp('/create_kits_from_kits_tab', x);

@@ -62,7 +62,7 @@ class AccessLinksController < ApplicationController
         name = params[:name].to_s.strip
         user = User.find_by(email_address: email.downcase)
         if user && outranks_caller?(user)
-          { error: "Only an administrator can create a link for #{user.name}.", status: 403 }
+          { error: refused("Only an administrator can create a link for #{user.name}."), status: 403 }
         elsif user
           mint user
         else
@@ -84,7 +84,7 @@ class AccessLinksController < ApplicationController
         if user.nil?
           { error: "No such account.", status: 404 }
         elsif outranks_caller?(user)
-          { error: "Only an administrator can revoke #{user.name}'s link.", status: 403 }
+          { error: refused("Only an administrator can revoke #{user.name}'s link."), status: 403 }
         elsif !user.access_link_pending?
           # Nothing to cut off, and saying so beats recording a revocation of
           # a link that was already claimed or already gone.
@@ -168,16 +168,32 @@ class AccessLinksController < ApplicationController
     url = access_link_url(user.id, anchor: token)
     # Emailed as well, when asked and there's mail to send it with. The URL is
     # always returned too: it's shown once, and copying it stays possible.
-    emailed = ActiveModel::Type::Boolean.new.cast(params[:send_email]) && Rails.application.config.x.mail_enabled
-    UserMailer.invitation(user, url, current_user).deliver_later if emailed
-    audit("access_link.created", user: user, actor: current_user, emailed: emailed || nil)
+    asked = ActiveModel::Type::Boolean.new.cast(params[:send_email]) && Rails.application.config.x.mail_enabled
+    emailed = asked && email_invitation(user, url)
+    audit("access_link.created", user: user, actor: current_user, emailed: (emailed if asked))
     {
       ok: emailed ? "invitation emailed to #{user.email_address}" : "invitation link created for #{user.name}",
       name: user.name,
       email: user.email_address,
       activated: user.activated,
       emailed: !!emailed,
+      email_failed: !!asked && !emailed,
       url: url
     }
+  end
+
+  # Whether it was sent. Sent here rather than by a background job: a job's
+  # arguments are kept in the queue's database for a day or so after it runs, and
+  # one of these is the link itself, which we otherwise only hold a digest of.
+  # It also means whoever is inviting hears about it when it can't be sent.
+  #
+  # Whatever goes wrong, the caller still has to show the link. It has been made,
+  # it has replaced any earlier one, and this is the only time it can be shown.
+  def email_invitation(user, url)
+    UserMailer.invitation(user, url, current_user).deliver_now
+    true
+  rescue StandardError => e
+    Rails.logger.error("could not email an invitation to user #{user.id}: #{e.class}: #{e.message}")
+    false
   end
 end

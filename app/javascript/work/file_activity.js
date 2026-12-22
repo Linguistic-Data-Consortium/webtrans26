@@ -183,17 +183,13 @@ export function unique_name(name, taken){
     return `${stem}-${n}${ext}`;
 }
 
-// The path below the project's prefix, and the key with it.
+// The path below the project's prefix, to show before uploading. The server works
+// it out again (UploadPath) and its answer is the one used.
 export function upload_path(folder, name){
     const f = clean_folder(folder);
     const n = clean_name(name);
     if(f === null || n === null) return null;
     return f ? `${f}/${n}` : n;
-}
-
-export function upload_key(project_id, folder, name){
-    const path = upload_path(folder, name);
-    return path === null ? null : `${project_id}/${path}`;
 }
 
 // ── Downloads ────────────────────────────────────────────────────────────

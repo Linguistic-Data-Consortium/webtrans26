@@ -1,53 +1,33 @@
-// Turning a kit's s3:// source into a bucket and a key — the one place that
-// does it.
+// What a kit's s3:// source means — the one place that decides it.
 //
-// There used to be five: s3url() in aws_helper.js, a byte-identical copy of it
-// in aws.js, and a four-line block pasted into init.js twice and
-// waveform/helpers.js once that took the bucket from the manifest's value for a
-// source and the key from the source's own name. Those agreed only because the
-// manifest maps every source to itself. aws/s3_project_prefixes.md traces why
-// that mattered: the per-project rewrite below changes what a source means, and
-// it had to land everywhere at once or not at all.
+//   s3://anything/at/all   → a file of this kit's, under its project's prefix
 //
-// Two rules, chosen by whether the server sent a project context
-// (window.ldc_work_work.s3_project, set by set_s3_project):
+// There is one bucket, so nothing after s3:// is a bucket name: a source names a
+// path under its project's prefix (aws/s3_project_prefixes.md). The browser
+// doesn't work out the bucket or the key at all. It sends the server the
+// source, and gets back a link to that one file if the kit has it and this user
+// may read it (s3_links.js, S3LinksController).
 //
-//   off  s3://bucket/key        → bucket, key          — exactly s3url(), as before
-//   on   s3://anything/at/all   → <the one bucket>, <project_id>/anything/at/all
-//
-// With the rule on, nothing after s3:// is a bucket name: there is one bucket,
-// and a source names a path under its project's prefix. So s3://foo is valid
-// (key "<id>/foo"), where s3url() returns {} for it because it wants a slash.
-//
-// The rewrite is a convenience, not a security boundary. What stops a user
-// reading another project's prefix is the session policy the server builds for
-// POST /s3_session; this only makes every request land where that policy
-// already allows.
-import { s3url, getSignedUrlPromise, headObject } from './aws_helper';
-import { signed_url as session_signed_url, head_object as session_head_object } from './s3_session';
+// The server says whether project S3 is on, and for which kit
+// (window.ldc_work_work.s3_project, set by set_s3_project). When it isn't, no
+// s3:// source can be played.
+import { audio_link } from './s3_links';
 
 let project = null;
 
-// { bucket, project_id } from the server, or nothing to leave the rule off.
+// { kit_uid, project_id } from the server, or nothing when project S3 is off.
 // project_id may be null — a kit whose task has no project — and then no s3://
-// source resolves at all, rather than resolving to the bucket root.
+// source resolves at all.
 function set_s3_project(p){
-  project = (p && p.bucket) ? { bucket: p.bucket, project_id: p.project_id ?? null } : null;
+  project = (p && p.kit_uid) ? { kit_uid: p.kit_uid, project_id: p.project_id ?? null } : null;
 }
 
 function s3_project(){ return project; }
 
-const PROJECT_RULE = /^s3:\/\/(.+)/;
-
-// Pure: a source string to { bucket, key }, or {} when it isn't one this rule
-// can resolve. ctx defaults to the page's project context; tests pass their own.
-function resolve_s3_source(src, ctx = project){
-  if(typeof src !== 'string') return {};
-  if(!ctx) return s3url(src);
-  const m = src.match(PROJECT_RULE);
-  const id = Number(ctx.project_id);
-  if(!m || ctx.project_id == null || !Number.isInteger(id)) return {};
-  return { bucket: ctx.bucket, key: `${id}/${m[1]}` };
+// Whether src is an s3:// source this page can get a link to. ctx defaults to
+// the page's project context; tests pass their own.
+function is_s3_source(src, ctx = project){
+  return /^s3:\/\/./.test(src ?? '') && ctx?.project_id != null;
 }
 
 // Which string to resolve for manifest entry k: the entry's own name if it is
@@ -55,9 +35,9 @@ function resolve_s3_source(src, ctx = project){
 // in this order, at every site — before, some sites read one and some the other,
 // and only the manifest's identity mapping hid the difference.
 function entry_source(k, urls, ctx = project){
-  if(resolve_s3_source(k, ctx).bucket) return k;
+  if(is_s3_source(k, ctx)) return k;
   const v = urls && urls[k];
-  if(typeof v === 'string' && resolve_s3_source(v, ctx).bucket) return v;
+  if(is_s3_source(v, ctx)) return v;
   return null;
 }
 
@@ -65,18 +45,17 @@ function not_resolvable(src){
   return Promise.reject(new Error(`not an s3 source this page can resolve: ${src}`));
 }
 
-// A presigned GET for src, from whichever mechanism the rule belongs to: the
-// per-project session when it is on, the Cognito path (aws_helper.js) when off.
+// A link that reads src.
 function signed_url_for(src, ctx = project){
-  const r = resolve_s3_source(src, ctx);
-  if(!r.bucket) return not_resolvable(src);
-  return ctx ? session_signed_url(r.bucket, r.key) : getSignedUrlPromise(r.bucket, r.key);
+  if(!is_s3_source(src, ctx)) return not_resolvable(src);
+  return audio_link(ctx.kit_uid, src).then((x) => x.url);
 }
 
+// What a HEAD would say about src: { ContentType, Metadata: { uid } }.
 function head_source(src, ctx = project){
-  const r = resolve_s3_source(src, ctx);
-  if(!r.bucket) return not_resolvable(src);
-  return ctx ? session_head_object(r.bucket, r.key) : headObject(r.bucket, r.key);
+  if(!is_s3_source(src, ctx)) return not_resolvable(src);
+  return audio_link(ctx.kit_uid, src, { describe: true })
+    .then((x) => ({ ContentType: x.content_type, Metadata: { uid: x.uid } }));
 }
 
 // Sign src and record the URL as urls[k] — what the per-file
@@ -104,7 +83,9 @@ function resolve_audio(k, urls, ctx = project){
   if(src) return sign_into(urls, k, src, ctx);
   if(!urls[k]) return undefined;
   if(String(urls[k]).startsWith('s3')){
-    alert(`can't find the audio for ${k} — the kit's source should be an s3:// url, an http url, or a path`);
+    alert(/^s3:\/\/./.test(urls[k]) && !ctx
+      ? `This kit's audio is in S3 (${urls[k]}), which isn't set up on this server.`
+      : `can't find the audio for ${k} — the kit's source should be an s3:// url, an http url, or a path`);
     return undefined;
   }
   return Promise.resolve({ wav: k, wav_url: urls[k] });
@@ -113,7 +94,7 @@ function resolve_audio(k, urls, ctx = project){
 export {
   set_s3_project,
   s3_project,
-  resolve_s3_source,
+  is_s3_source,
   entry_source,
   signed_url_for,
   head_source,

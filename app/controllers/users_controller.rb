@@ -41,7 +41,7 @@ class UsersController < ApplicationController
   def deactivate
     user = User.find(params[:id])
     return render(json: { error: "You can't deactivate your own account." }, status: :forbidden) if user.id == current_user.id
-    return render(json: { error: "Only an administrator can deactivate an administrator." }, status: :forbidden) if user.admin? && !admin?
+    return render(json: { error: refused("Only an administrator can deactivate an administrator.") }, status: :forbidden) if user.admin? && !admin?
     user.deactivate(by: current_user)
     render json: { ok: true, id: user.id }
   end
@@ -164,7 +164,7 @@ class UsersController < ApplicationController
     if current_user?(@user)
       yield
     else
-      flash[:error] = "you can't access other users' profiles"
+      flash[:error] = refused("you can't access other users' profiles")
       redirect_to root_path
     end
   end

@@ -221,8 +221,8 @@ class DashboardTest < ApplicationSystemTestCase
   end
 
   test "Work tab's Start Now link points at the workflow/work URL for the user's task" do
-    # Full navigation + Svelte work-page load needs an AWS Cognito round-trip which we don't
-    # want to stub in a system test. Instead: verify the link's href (which is what the click
+    # Not the work page itself (project_s3_test and the transcription harness open it).
+    # Instead: verify the link's href (which is what the click
     # would navigate to), and cover the full server-side assign_kit flow in the integration
     # test (test/integration/project_workflow_test.rb).
     Kit.create!(
@@ -247,8 +247,8 @@ class DashboardTest < ApplicationSystemTestCase
 
   # The work page hands the annotation tool its data in an inline script, which
   # runs only because it carries the CSP nonce; the teardown in
-  # ApplicationSystemTestCase fails the test if anything was blocked. The tool
-  # itself needs Cognito to get further, so this stops at the data.
+  # ApplicationSystemTestCase fails the test if anything was blocked. The kit
+  # has no audio for the tool to open, so this stops at the data.
   test "the work page's inline data script runs under the CSP" do
     # Opening the kit builds its tree, which needs the kit type's node class.
     tasks(:alpha_task_one).kit_type.update!(node_class: NodeClass.create!(name: "CspCheck:Root"))

@@ -25,8 +25,25 @@ rescue StandardError
   nil
 end
 
-Capybara.register_driver :managed_headless_chrome do |app|
+# Between tests Capybara clears the browser with Storage.clearDataForOrigin and
+# the origin "*". Chrome 158 stopped accepting that ("* is not a valid URL"), so
+# every test errored in teardown whatever it had checked. Clear the same things
+# by name instead: all cookies, and the test server's own storage, which is the
+# only origin these tests keep any in. Drop this once Capybara does.
+module ClearStorageByOrigin
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+    super("Network.clearBrowserCookies")
+    super(cmd, params.merge(origin: Capybara.current_session.server.base_url))
+  end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend ClearStorageByOrigin
+
+def managed_headless_chrome(app, *arguments)
   options = Selenium::WebDriver::Chrome::Options.new
+  arguments.each { |a| options.add_argument(a) }
   options.add_argument("--headless=new")
   options.add_argument("--disable-gpu")
   options.add_argument("--no-sandbox")
@@ -36,6 +53,11 @@ Capybara.register_driver :managed_headless_chrome do |app|
   driver_path = resolve_managed_chromedriver
   service = driver_path ? Selenium::WebDriver::Service.chrome(path: driver_path) : Selenium::WebDriver::Service.chrome
   Capybara::Selenium::Driver.new(app, browser: :chrome, options: options, service: service)
+end
+Capybara.register_driver(:managed_headless_chrome) { |app| managed_headless_chrome(app) }
+# For a test that stands up an https server of its own (test/fake_s3.rb).
+Capybara.register_driver(:headless_chrome_trusting_test_certificates) do |app|
+  managed_headless_chrome(app, "--ignore-certificate-errors")
 end
 
 # Capybara's 2-second default is too tight for this suite: it runs 8 headless
