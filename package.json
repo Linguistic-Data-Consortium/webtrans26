@@ -9,7 +9,7 @@
     "@tailwindcss/container-queries": "^0.1.1",
     "@tailwindcss/forms": "^0.5.11",
     "@tailwindcss/typography": "^0.5.20",
-    "@tailwindcss/vite": "^4.3.4",
+    "@tailwindcss/vite": "^4.3.5",
     "activestorage": "^5.2.8",
     "autoprefixer": "^10.6.2",
     "bits-ui": "^1.8.0",
