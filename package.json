@@ -28,7 +28,7 @@
     "@testing-library/svelte": "^5.4.2",
     "@testing-library/user-event": "^14.6.8",
     "jsdom": "^29.1.1",
-    "mode-watcher": "^0.4.1",
+    "mode-watcher": "^1.1.0",
     "postcss": "^8.5.32",
     "svelte": "^5.57.3",
     "svelte-sonner": "^0.3.28",
